@@ -1,0 +1,838 @@
+/* The Healthy Hub Cafe — app logic */
+(() => {
+  const { categories, meals, addons, plans, planRules, branches, promise, contact, RICE, custom, notes } = window.HH;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const pad = n => String(n).padStart(2, '0');
+  const inr = n => '₹' + Number(n).toLocaleString('en-IN');
+  const byN = n => meals.find(m => m.n === +n);
+  const byA = id => addons.find(a => a.id === id);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  };
+  const waUrl = text => `https://wa.me/${contact.whatsapp}?text=${encodeURIComponent(text)}`;
+
+  /* ---------- progressive liquid refraction (Chromium supports SVG backdrop filters) ---------- */
+  const ua = navigator.userAgent;
+  if (/Chrome|Chromium|Edg\//.test(ua) && !/Firefox|FxiOS|CriOS.*iPhone/.test(ua) && !/iPhone|iPad/.test(ua)) document.documentElement.classList.add('lg');
+
+  /* ---------- splash ---------- */
+  window.addEventListener('load', () => setTimeout(() => $('#splash').classList.add('out'), reduce ? 0 : 1500));
+  setTimeout(() => $('#splash').classList.add('out'), 3500);
+
+  /* ---------- greeting / year ---------- */
+  const h = new Date().getHours();
+  $('#greeting').textContent = h < 5 ? 'Late-night fuel' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  $('#yr').textContent = new Date().getFullYear();
+
+  /* ---------- sound + haptics ---------- */
+  const sBtn = $('#soundToggle');
+  sBtn.setAttribute('aria-pressed', SFX.enabled);
+  sBtn.addEventListener('click', () => {
+    SFX.set(!SFX.enabled); sBtn.setAttribute('aria-pressed', SFX.enabled);
+    if (SFX.enabled) SFX.play('toggle');
+    toast(SFX.enabled ? 'Sounds on' : 'Sounds off');
+  });
+  document.addEventListener('pointerdown', e => {
+    SFX.unlock();
+    const el = e.target.closest('button,a,.meal,[data-sfx]');
+    if (!el) return;
+    const s = el.dataset.sfx || (el.matches('.tab') ? 'select' : el.matches('.chip,.filter,.opt,.seg button') ? 'tick' : 'tap');
+    if (s !== 'none' && el !== sBtn) SFX.play(s);
+    SFX.buzz(6);
+    // ripple
+    if (!reduce && el.matches('button,.meal,.contact,.branch,.delivery')) {
+      const r = el.getBoundingClientRect(), d = Math.max(r.width, r.height) * 1.6;
+      const rip = document.createElement('span');
+      rip.className = 'rip';
+      rip.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      el.style.overflow = el.style.overflow || 'hidden';
+      el.appendChild(rip); setTimeout(() => rip.remove(), 700);
+    }
+  }, { capture: true, passive: true });
+
+  /* specular highlight follows pointer */
+  document.addEventListener('pointermove', e => {
+    const g = e.target.closest('.glass,.glass-strong'); if (!g) return;
+    const r = g.getBoundingClientRect();
+    g.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+    g.style.setProperty('--my', (e.clientY - r.top) + 'px');
+  }, { passive: true });
+
+  /* ---------- theme ---------- */
+  const root = document.documentElement, metaTheme = $('meta[name=theme-color]');
+  const setTheme = (th, anim) => {
+    if (anim) { root.classList.add('theme-anim'); setTimeout(() => root.classList.remove('theme-anim'), 600); }
+    root.dataset.theme = th; metaTheme.content = th === 'dark' ? '#0D1611' : '#F4EEE2';
+    try { localStorage.setItem('hh-theme', th); } catch (e) {}
+  };
+  setTheme(root.dataset.theme || 'dark');
+  $('#themeToggle').addEventListener('click', () => { setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark', true); SFX.play('toggle'); });
+  $('#themeToggle').dataset.sfx = 'none';
+
+  /* ---------- toast ---------- */
+  let tT;
+  function toast(msg, ok = true) {
+    const t = $('#toast');
+    t.innerHTML = (ok ? '<svg><use href="#i-check"/></svg>' : '') + msg;
+    t.classList.add('on'); clearTimeout(tT); tT = setTimeout(() => t.classList.remove('on'), 2200);
+  }
+
+  /* ---------- reveal on scroll ---------- */
+  const io = new IntersectionObserver(es => es.forEach(en => {
+    if (!en.isIntersecting) return;
+    en.target.classList.add('in');
+    $$('.mac i', en.target).forEach(i => i.style.setProperty('--w', i.dataset.w));
+    $$('.lb-bar i', en.target).forEach(i => i.style.setProperty('--w', i.dataset.w));
+    io.unobserve(en.target);
+  }), { rootMargin: '0px 0px -8% 0px', threshold: .08 });
+  const observe = root => $$('.reveal:not(.in)', root).forEach((el, i) => { el.style.transitionDelay = Math.min(i, 6) * 45 + 'ms'; io.observe(el); });
+
+  /* ---------- navigation ---------- */
+  let current = 'menu';
+  function moveTabPill(animate = true) {
+    const on = $(`.tab[data-go="${current}"]`), pill = $('#tabPill');
+    $$('.tab').forEach(t => t.classList.toggle('on', t === on));
+    pill.style.width = on.offsetWidth + 'px';
+    pill.style.transform = `translateX(${on.offsetLeft - 6}px)`;
+    if (animate) { pill.classList.remove('squish'); void pill.offsetWidth; pill.classList.add('squish'); }
+  }
+  function go(view, push = true) {
+    if (!view || view === current) { if (view === current) window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    const from = $(`#view-${current}`), to = $(`#view-${view}`);
+    if (!to) return;
+    from.classList.remove('active'); from.classList.add('leaving');
+    setTimeout(() => from.classList.remove('leaving'), 300);
+    to.classList.add('active');
+    current = view; moveTabPill();
+    window.scrollTo(0, 0);
+    if (push) history.replaceState(null, '', '#' + view);
+    observe(to);
+    if (view === 'goals') renderPlanner();
+    if (view === 'pass') { renderTracker(); requestAnimationFrame(() => positionSeg()); }
+  }
+  document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
+  window.addEventListener('resize', () => { moveTabPill(false); positionChipPill(); positionSeg(); });
+
+  /* hide top bar on scroll down */
+  let lastY = 0;
+  addEventListener('scroll', () => {
+    const y = scrollY, down = y > lastY && y > 120;
+    $('#topbar').classList.toggle('hide', down);
+    $('#chipsBar').classList.toggle('up', down);
+    lastY = y;
+  }, { passive: true });
+
+  /* ---------- hero ticker ---------- */
+  const tickList = meals.filter(m => m.p >= 36).sort((a, b) => b.p - a.p);
+  let ti = tickList.findIndex(m => m.n === 6);
+  function tick() {
+    const m = tickList[ti % tickList.length]; ti++;
+    const num = $('#tickNum'), nm = $('#tickName'), meta = $('#tickMeta');
+    [num, nm, meta].forEach(el => { el.classList.remove('flip'); void el.offsetWidth; el.classList.add('flip'); });
+    num.textContent = pad(m.n); nm.textContent = m.code; meta.textContent = `${m.p} g protein · ${inr(m.price)}`;
+    const tk = $('.ticker'); tk.classList.remove('run'); void tk.offsetWidth; tk.classList.add('run');
+    tk.onclick = () => openMeal(m.n);
+  }
+  tick(); setInterval(() => { if (!document.hidden && current === 'menu') tick(); }, 3200);
+  $('.ticker').style.cursor = 'pointer';
+
+  /* ---------- menu ---------- */
+  const state = { cat: 'all', filters: new Set(), q: '' };
+  const chips = $('#chips');
+  categories.forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (c.id === 'all' ? ' on' : ''); b.dataset.cat = c.id; b.textContent = c.label;
+    chips.appendChild(b);
+  });
+  function positionChipPill() {
+    const on = $('.chip.on', chips), pill = $('#chipPill'); if (!on) return;
+    pill.style.width = on.offsetWidth + 'px';
+    pill.style.transform = `translateX(${on.offsetLeft}px)`;
+  }
+  chips.addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    $$('.chip', chips).forEach(c => c.classList.toggle('on', c === b));
+    state.cat = b.dataset.cat; positionChipPill();
+    b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    renderMenu(true);
+  });
+  $('#filters').addEventListener('click', e => {
+    const b = e.target.closest('.filter'); if (!b) return;
+    const f = b.dataset.filter;
+    if (state.filters.has(f)) state.filters.delete(f); else {
+      state.filters.add(f);
+      if (f === 'veg') state.filters.delete('nonveg');
+      if (f === 'nonveg') state.filters.delete('veg');
+    }
+    $$('.filter').forEach(x => x.classList.toggle('on', state.filters.has(x.dataset.filter)));
+    renderMenu(true);
+  });
+  $('#resetFilters').addEventListener('click', () => {
+    state.filters.clear(); state.q = ''; $('#search').value = ''; $('.search').classList.remove('has');
+    $$('.filter').forEach(x => x.classList.remove('on')); renderMenu(true);
+  });
+  $('#searchToggle').addEventListener('click', () => {
+    if (current !== 'menu') go('menu');
+    const s = $('.search');
+    window.scrollTo({ top: Math.max(0, $('#searchWrap').offsetTop - 90), behavior: 'smooth' });
+    setTimeout(() => { $('#search').focus({ preventScroll: true }); s.classList.remove('flash'); void s.offsetWidth; s.classList.add('flash'); }, 350);
+  });
+  $('#search').addEventListener('input', e => {
+    state.q = e.target.value.trim().toLowerCase();
+    $('.search').classList.toggle('has', !!state.q); renderMenu();
+  });
+  $('#searchClear').addEventListener('click', () => { $('#search').value = ''; state.q = ''; $('.search').classList.remove('has'); renderMenu(); $('#search').focus(); });
+
+  function match(m) {
+    const f = state.filters;
+    if (state.cat !== 'all' && m.cat !== state.cat) return false;
+    if (f.has('veg') && !m.veg) return false;
+    if (f.has('nonveg') && m.veg) return false;
+    if (f.has('protein') && !(m.p >= 40)) return false;
+    if (f.has('budget') && !(m.price < 150)) return false;
+    if (state.q) {
+      const q = state.q.replace(/^no\.?\s*|^#/, '');
+      if (/^\d+$/.test(q)) return String(m.n) === String(+q) || pad(m.n).startsWith(q);
+      const hay = [m.code, m.dish, m.desc, ...(m.tags || []), ...(m.build || []), m.veg ? 'veg' : 'non-veg chicken'].join(' ').toLowerCase();
+      return q.split(/\s+/).every(w => hay.includes(w));
+    }
+    return true;
+  }
+
+  const vegDot = m => `<i class="dot ${m.veg ? 'veg' : 'nonveg'}" title="${m.veg ? 'Vegetarian' : 'Non-vegetarian'}"></i>`;
+  function macroBars(m) {
+    const w = (v, max) => Math.min(100, Math.round(v / max * 100)) + '%';
+    return `<div class="macros">
+      <div class="mac k"><b>${m.kcal}</b><span>kcal</span><i data-w="${w(m.kcal, 700)}" style="--c:var(--terra)"></i></div>
+      <div class="mac"><b>${m.p}g</b><span>Protein</span><i data-w="${w(m.p, 50)}" style="--c:var(--green)"></i></div>
+      <div class="mac"><b>${m.c}g</b><span>Carbs</span><i data-w="${w(m.c, 80)}" style="--c:var(--gold)"></i></div>
+      <div class="mac"><b>${m.f}g</b><span>Fats</span><i data-w="${w(m.f, 35)}" style="--c:var(--leaf)"></i></div>
+    </div>`;
+  }
+  function mealCard(m, extra = '', why = '') {
+    if (m.cat === 'drinks') return `
+      <button class="meal mini glass reveal" data-n="${m.n}" data-sfx="open" aria-label="No. ${m.n}, ${m.code}, ${m.dish}, ${inr(m.price)}">
+        <div class="meal-img"><img src="${m.img}" alt="" loading="lazy"><span class="num-badge glass-sm"><small>No.</small><b>${pad(m.n)}</b></span></div>
+        <div class="meal-body">
+          <div class="meal-top"><h3>${m.code}</h3></div>
+          <p class="meal-dish">${m.dish} · ${m.desc}</p>
+          <div class="mini-row"><strong>${inr(m.price)}</strong><span class="add-mini" data-quick="${m.n}" data-sfx="none" role="button" aria-label="Add ${m.dish} to tray"><svg><use href="#i-plus"/></svg></span></div>
+        </div>
+      </button>`;
+    const tags = (m.tags || []).slice(0, 2).map(t => `<span class="pill-tag ${t === 'Signature' || t === 'Best value' ? 'sig' : ''}">${t}</span>`).join('');
+    return `
+      <button class="meal glass reveal" data-n="${m.n}" data-sfx="open" aria-label="No. ${m.n}, ${m.code}, ${m.dish}, ${inr(m.price)}">
+        <div class="meal-img">
+          <img src="${m.img}" alt="${m.dish}" loading="lazy">
+          <span class="num-badge glass-sm"><small>No.</small><b>${pad(m.n)}</b></span>
+          <span class="price-tag">${inr(m.price)}</span>
+          <div class="on-img">${m.spicy ? '<span class="pill-tag">Spicy</span>' : ''}${tags}</div>
+          ${extra}
+        </div>
+        <div class="meal-body">
+          <div class="meal-top"><h3>${m.code}</h3>${vegDot(m)}</div>
+          <p class="meal-dish">${m.dish}</p>
+          ${why ? `<p class="why"><svg><use href="#i-bolt"/></svg>${why}</p>` : ''}
+          ${macroBars(m)}
+        </div>
+      </button>`;
+  }
+
+  function renderMenu(animate) {
+    const list = $('#menuList');
+    const shown = meals.filter(match);
+    let html = '';
+    const cats = state.cat === 'all' ? categories.slice(1) : categories.filter(c => c.id === state.cat);
+    cats.forEach(c => {
+      const ms = shown.filter(m => m.cat === c.id);
+      if (!ms.length) return;
+      html += `<div class="cat-head reveal"><h2>${c.id === 'drinks' ? 'Beverages &amp; Light Bites' : c.label + (c.id === 'salads' ? '' : ' Specials')}</h2><span>No. ${pad(ms[0].n)}–${pad(ms[ms.length - 1].n)}</span></div>`;
+      html += ms.map(m => mealCard(m)).join('');
+    });
+    list.innerHTML = html;
+    $('#emptyState').hidden = !!shown.length;
+    if (animate && !reduce) list.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 450, easing: 'cubic-bezier(.22,.8,.24,1)' });
+    observe(list);
+  }
+  document.addEventListener('click', e => {
+    const q = e.target.closest('[data-quick]');
+    if (q) { e.stopPropagation(); addToTray({ n: +q.dataset.quick, qty: 1, addons: [] }, q); return; }
+    const card = e.target.closest('.meal[data-n]');
+    if (card) openMeal(+card.dataset.n);
+  });
+
+  /* add-on rail */
+  $('#addonRail').innerHTML = addons.map(a => `
+    <button class="addon glass reveal" data-addon="${a.id}">
+      <span class="code">${a.id}</span>
+      <img src="${a.img}" alt="${a.name}" loading="lazy">
+      <p>${a.name}</p><small>${a.qty}<b>${inr(a.price)}</b></small>
+    </button>`).join('');
+  $('#addonRail').addEventListener('click', e => {
+    const a = e.target.closest('[data-addon]'); if (!a) return;
+    toast(`Open any dish to add ${a.dataset.addon}`, false);
+  });
+
+  /* ---------- sheets ---------- */
+  const scrim = $('#scrim');
+  let openSheetEl = null;
+  function openSheet(el) {
+    if (openSheetEl && openSheetEl !== el) closeSheet(true);
+    openSheetEl = el; el.classList.add('on'); scrim.classList.add('on'); document.body.classList.add('locked');
+    $('.sheet-scroll', el).scrollTop = 0;
+  }
+  function closeSheet(silent) {
+    if (!openSheetEl) return;
+    openSheetEl.classList.remove('on'); openSheetEl.style.transform = '';
+    scrim.classList.remove('on'); document.body.classList.remove('locked');
+    openSheetEl = null; if (!silent) SFX.play('close');
+  }
+  scrim.addEventListener('click', () => closeSheet());
+  addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#counter').classList.contains('on')) closeCounter(); else closeSheet(); } });
+  // drag to dismiss
+  $$('.sheet').forEach(sh => {
+    let y0 = null, dy = 0;
+    sh.addEventListener('pointerdown', e => {
+      if (!e.target.closest('.grab,.d-hero,.tray-head')) return;
+      if (e.target.closest('button,input,a')) return;
+      y0 = e.clientY; dy = 0; sh.classList.add('drag');
+    });
+    addEventListener('pointercancel', () => { if (y0 !== null) { y0 = null; sh.classList.remove('drag'); sh.style.transform = ''; } });
+    addEventListener('pointermove', e => {
+      if (y0 === null) return;
+      dy = Math.max(0, e.clientY - y0);
+      sh.style.transform = `translate(-50%, ${dy}px)`;
+    });
+    addEventListener('pointerup', () => {
+      if (y0 === null) return;
+      sh.classList.remove('drag'); y0 = null;
+      if (dy > 110) closeSheet(); else sh.style.transform = '';
+    });
+  });
+
+  /* ---------- custom plate maths ---------- */
+  const r1 = v => Math.round(v);
+  function calcCustom(b) {
+    const pr = custom.proteins.find(x => x.id === b.protein), st = custom.styles.find(x => x.id === b.style);
+    const cb = custom.carbs.find(x => x.id === b.carb), sides = b.sides.map(id => custom.sides.find(x => x.id === id));
+    const t = { kcal: 0, p: 0, c: 0, f: 0 };
+    const addM = (m, k = 1) => { t.kcal += m.kcal * k; t.p += m.p * k; t.c += m.c * k; t.f += m.f * k; };
+    addM(pr.per100, b.grams / 100); addM(st.add); addM(custom.oil); sides.forEach(sd => addM(sd.m));
+    let price = pr.rate50 * (b.grams / 50) + sides.reduce((a, sd) => a + sd.price, 0), carbTxt = null;
+    if (cb.per === 'g') { addM(cb.per100, b.carbAmt / 100); price += cb.price100 * b.carbAmt / 100; carbTxt = `${cb.name} ${b.carbAmt} g raw`; }
+    if (cb.per === 'pc') { addM(cb.each, b.carbAmt); price += cb.priceEach * b.carbAmt; carbTxt = `${cb.name} ×${b.carbAmt}`; }
+    const parts = [`${pr.name} ${b.grams} g ${pr.id === 'soya' ? 'dry' : 'raw'} · ${st.name}`, carbTxt, ...sides.map(sd => `${sd.name} ${sd.unit}`)].filter(Boolean);
+    const r = v => Math.round(v * 10) / 10;
+    return { kcal: Math.round(t.kcal), p: r(t.p), c: r(t.c), f: r(t.f), price: Math.round(price / 5) * 5, parts, veg: pr.veg, img: pr.img, title: `${pr.name} ${st.name} Plate` };
+  }
+  // one shape for menu dishes and custom plates
+  function metaOf(l) {
+    if (l.custom) { const c = calcCustom(l.custom); return { num: 'C', code: c.title, dish: 'Custom plate', img: c.img, price: c.price, kcal: c.kcal, p: c.p, c: c.c, f: c.f, parts: c.parts, custom: true }; }
+    const m = byN(l.n); return { ...m, num: pad(m.n) };
+  }
+
+  /* ---------- meal detail ---------- */
+  let cfg = null;
+  function openMeal(n) {
+    const m = byN(n); if (!m) return;
+    cfg = { n, qty: 1, choice: m.choose ? m.choose.options[0] : null, rice: m.rice ? RICE[0] : null, addons: [], notes: [] };
+    renderMeal();
+    openSheet($('#mealSheet'));
+    requestAnimationFrame(() => setTimeout(() => $$('#mealBody .ring .fg').forEach(c => c.style.strokeDashoffset = c.dataset.off), 60));
+  }
+  function ring(v, max, label, color, unit = 'g') {
+    const off = 151 - Math.min(1, v / max) * 151;
+    return `<div class="ring glass-sm"><div class="ring-wrap"><svg viewBox="0 0 58 58"><circle class="bg" cx="29" cy="29" r="24"/><circle class="fg" cx="29" cy="29" r="24" stroke="${color}" data-off="${off}"/></svg><b>${v}${unit}</b></div><span>${label}</span></div>`;
+  }
+  function cfgPrice(c) { const m = metaOf(c); return (m.price + (c.addons || []).reduce((s, id) => s + byA(id).price, 0)) * c.qty; }
+  function renderMeal() {
+    const m = byN(cfg.n), hasMac = m.kcal != null;
+    $('#mealBody').innerHTML = `
+      <div class="d-hero">
+        <img src="${m.img}" alt="${m.dish}">
+        <span class="num-badge glass"><small>Say number</small><b>${pad(m.n)}</b></span>
+        <button class="d-close glass-sm" data-close aria-label="Close" data-sfx="none"><svg><use href="#i-close"/></svg></button>
+      </div>
+      <div class="say"><span class="wave"><i></i><i></i><i></i><i></i></span><span>At the counter, just say <b>“Number ${m.n}”</b></span></div>
+      <div class="d-title">
+        <div><h2 id="mealTitle">${m.code}</h2><p>${vegDot(m)}&nbsp; ${m.dish}${m.spicy ? ' · <svg><use href="#i-chili"/></svg> Spicy' : ''}</p></div>
+        <div class="d-price">${inr(m.price)}</div>
+      </div>
+      <p class="d-desc">${m.desc}</p>
+      ${hasMac ? `<div class="rings">${ring(m.kcal, 700, 'kcal', 'var(--terra)', '')}${ring(m.p, 50, 'Protein', 'var(--green)')}${ring(m.c, 80, 'Carbs', 'var(--gold)')}${ring(m.f, 35, 'Fats', 'var(--leaf)')}</div>` : ''}
+      <div class="block"><h4>On your plate</h4><ul class="plate">${m.build.map((b, i) => `<li style="animation-delay:${120 + i * 70}ms"><svg><use href="#i-check"/></svg>${b}</li>`).join('')}</ul></div>
+      ${m.choose ? `<div class="block"><h4>${m.choose.label}</h4><div class="opts" data-key="choice">${m.choose.options.map(o => `<button class="opt ${o === cfg.choice ? 'on' : ''}" data-val="${o}">${o}</button>`).join('')}</div></div>` : ''}
+      ${m.rice ? `<div class="block"><h4>Rice</h4><div class="opts" data-key="rice">${RICE.map(o => `<button class="opt ${o === cfg.rice ? 'on' : ''}" data-val="${o}">${o}</button>`).join('')}</div></div>` : ''}
+      <div class="block"><h4>Boost it · add-ons</h4><div class="addon-picks">${addons.map(a => `
+        <button class="ap ${cfg.addons.includes(a.id) ? 'on' : ''}" data-ap="${a.id}" data-sfx="toggle"><img src="${a.img}" alt=""><div><b>${a.id} · ${a.name}</b><small>${a.qty} · +${inr(a.price)}</small></div><span class="tick"><svg><use href="#i-check"/></svg></span></button>`).join('')}</div></div>
+      ${m.cat !== 'drinks' ? `<div class="block"><h4>Special requests</h4><div class="opts multi" data-key="notes">${notes.map(o => `<button class="opt" data-val="${o}">${o}</button>`).join('')}</div></div>` : ''}
+      <button class="build-link" data-build-from="${m.n}" data-sfx="open"><svg><use href="#i-sliders"/></svg><span><b>Want it your way?</b>Change protein, portion, carbs &amp; sides</span><svg><use href="#i-arrow"/></svg></button>
+      <button class="counter-link" data-counter-one data-sfx="none"><svg><use href="#i-bolt"/></svg>Show this to the counter</button>
+      <div class="d-actions">
+        <div class="stepper glass-sm"><button data-q="-1" aria-label="Less"><svg><use href="#i-minus"/></svg></button><b id="qty">${cfg.qty}</b><button data-q="1" aria-label="More"><svg><use href="#i-plus"/></svg></button></div>
+        <button class="btn primary" id="addBtn" data-sfx="none">Add to tray · <span id="addPrice">${inr(cfgPrice(cfg))}</span></button>
+      </div>`;
+  }
+  $('#mealBody').addEventListener('click', e => {
+    const t = e.target;
+    if (t.closest('[data-close]')) return closeSheet();
+    const opt = t.closest('.opt');
+    if (opt && opt.parentElement.classList.contains('multi')) { toggleIn(cfg.notes, opt.dataset.val); opt.classList.toggle('on'); return; }
+    if (t.closest('[data-build-from]')) { openBuilder(presetFrom(cfg.n)); return; }
+    if (opt) { const k = opt.parentElement.dataset.key; cfg[k] = opt.dataset.val; $$('.opt', opt.parentElement).forEach(o => o.classList.toggle('on', o === opt)); return; }
+    const ap = t.closest('[data-ap]');
+    if (ap) {
+      const id = ap.dataset.ap, i = cfg.addons.indexOf(id);
+      i < 0 ? cfg.addons.push(id) : cfg.addons.splice(i, 1);
+      ap.classList.toggle('on', i < 0); $('#addPrice').textContent = inr(cfgPrice(cfg)); return;
+    }
+    const q = t.closest('[data-q]');
+    if (q) { cfg.qty = Math.max(1, Math.min(20, cfg.qty + +q.dataset.q)); $('#qty').textContent = cfg.qty; $('#addPrice').textContent = inr(cfgPrice(cfg)); bounce($('#qty')); return; }
+    if (t.closest('#addBtn')) { addToTray({ ...cfg, addons: [...cfg.addons], notes: [...cfg.notes] }, $('#mealBody .d-hero img')); setTimeout(() => closeSheet(true), 380); return; }
+    if (t.closest('[data-counter-one]')) { showCounter([{ ...cfg }]); }
+  });
+  const toggleIn = (arr, v) => { const i = arr.indexOf(v); i < 0 ? arr.push(v) : arr.splice(i, 1); };
+  const bounce = el => el.animate([{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'cubic-bezier(.2,.9,.25,1.3)' });
+
+  /* ---------- tray ---------- */
+  let tray = store.get('hh-tray', []).filter(l => l.custom || byN(l.n)).map(l => ({ addons: [], notes: [], ...l }));
+  const keyOf = l => [l.n, l.choice || '', l.rice || '', [...(l.addons || [])].sort().join('+'), [...(l.notes || [])].sort().join('+'), l.custom ? JSON.stringify(l.custom) : ''].join('|');
+  function saveTray() { store.set('hh-tray', tray); updateFab(); }
+  function addToTray(line, fromEl) {
+    const k = keyOf(line), ex = tray.find(l => keyOf(l) === k);
+    if (ex) ex.qty += line.qty; else tray.push(line);
+    saveTray(); SFX.play('add'); SFX.buzz([10, 30, 14]);
+    const m = metaOf(line);
+    toast(m.custom ? 'Custom plate added' : `No. ${m.num} ${m.code} added`);
+    if (fromEl && !reduce) flyTo(fromEl, m.img);
+    const fab = $('#trayFab'); fab.classList.remove('bump'); void fab.offsetWidth; fab.classList.add('bump');
+  }
+  function flyTo(el, img) {
+    const fab = $('#trayFab'); if (fab.hidden) return;
+    const a = el.getBoundingClientRect(), b = fab.getBoundingClientRect();
+    const d = document.createElement('div'); d.className = 'fly'; d.style.backgroundImage = `url(${img})`;
+    d.style.left = (a.left + a.width / 2 - 22) + 'px'; d.style.top = (a.top + a.height / 2 - 22) + 'px';
+    document.body.appendChild(d);
+    const dx = b.left + 30 - (a.left + a.width / 2), dy = b.top + 27 - (a.top + a.height / 2);
+    d.animate([
+      { transform: 'translate(0,0) scale(1.4)', opacity: 1 },
+      { transform: `translate(${dx * .5}px,${dy * .5 - 120}px) scale(1)`, opacity: 1, offset: .5 },
+      { transform: `translate(${dx}px,${dy}px) scale(.3)`, opacity: .2 }
+    ], { duration: 750, easing: 'cubic-bezier(.4,0,.2,1)' }).onfinish = () => d.remove();
+  }
+  function trayTotals() {
+    return tray.reduce((t, l) => {
+      const m = metaOf(l); t.items += l.qty; t.price += cfgPrice(l);
+      if (m.kcal != null) { t.kcal += m.kcal * l.qty; t.p += m.p * l.qty; t.c += m.c * l.qty; t.f += m.f * l.qty; }
+      return t;
+    }, { items: 0, price: 0, kcal: 0, p: 0, c: 0, f: 0 });
+  }
+  function updateFab() {
+    const t = trayTotals(), fab = $('#trayFab');
+    fab.hidden = !t.items; document.body.classList.toggle('has-tray', !!t.items);
+    $('#trayCount').textContent = t.items; $('#trayTotal').textContent = inr(t.price);
+  }
+  const lineDetail = l => [...(l.custom ? metaOf(l).parts : []), l.choice, l.rice, ...(l.addons || []).map(id => `${id} ${byA(id).name}`), ...(l.notes || [])].filter(Boolean).join(' · ');
+  function renderTray() {
+    const t = trayTotals(), body = $('#trayBody');
+    if (!tray.length) {
+      body.innerHTML = `<div class="tray-head"><h2 id="trayTitle">Your tray</h2></div>
+        <div class="tray-empty"><div class="bowl">🥗</div><p>Your tray is empty.<br>Pick a plate to get started.</p><button class="btn primary block-w" data-close-tray>Browse the menu</button></div>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="tray-head"><h2 id="trayTitle">Your tray</h2><button data-clear data-sfx="remove">Clear all</button></div>
+      ${tray.map((l, i) => { const m = metaOf(l); return `
+        <div class="line glass-sm" style="animation-delay:${i * 50}ms" data-i="${i}">
+          <img src="${m.img}" alt="">
+          <div class="line-main"><b><span>${m.num}</span>${m.code}</b><p>${m.dish}${lineDetail(l) ? '<br>' + lineDetail(l) : ''}</p></div>
+          <div class="line-side"><strong>${inr(cfgPrice(l))}</strong>
+            <div class="mini-step"><button data-lq="-1" data-sfx="tick" aria-label="Less">${l.qty === 1 ? '<svg><use href="#i-close"/></svg>' : '<svg><use href="#i-minus"/></svg>'}</button><b>${l.qty}</b><button data-lq="1" data-sfx="tick" aria-label="More"><svg><use href="#i-plus"/></svg></button></div>
+          </div>
+        </div>`; }).join('')}
+      <div class="totals glass">
+        <div class="totals-row"><span>${t.items} item${t.items > 1 ? 's' : ''}</span><strong>${inr(t.price)}</strong></div>
+        ${t.kcal ? `<div class="tmac">
+          <div class="mac k"><b>${t.kcal}</b><span>kcal</span></div><div class="mac"><b>${t.p}g</b><span>Protein</span></div>
+          <div class="mac"><b>${t.c}g</b><span>Carbs</span></div><div class="mac"><b>${t.f}g</b><span>Fats</span></div></div>` : ''}
+      </div>
+      <div class="order-box glass" id="orderBox">
+        <h3>Order ahead <span>Chef gets it on WhatsApp</span></h3>
+        <label class="o-label" for="oName">Your name</label>
+        <input class="o-input" id="oName" autocomplete="given-name" placeholder="So the chef can call your order" value="${esc(ord.name)}">
+        <p class="o-label">Ready in</p>
+        <div class="opts o-when" data-okey="when">${WHEN.map(w => `<button class="opt ${w === ord.when ? 'on' : ''}" data-val="${w}">${w ? w + ' min' : 'ASAP'}</button>`).join('')}</div>
+        <p class="o-ready" id="oReady"></p>
+        <p class="o-label">How</p>
+        <div class="opts" data-okey="mode">${[['pickup', 'Pick up at counter'], ['dine', 'Eat at the cafe'], ['delivery', 'Home delivery']].map(([v, l]) => `<button class="opt ${v === ord.mode ? 'on' : ''}" data-val="${v}">${l}</button>`).join('')}</div>
+        <div id="oBranchWrap" ${ord.mode === 'delivery' ? 'hidden' : ''}>
+          <label class="o-label" for="oBranch">Branch</label>
+          <select class="o-input" id="oBranch">${branches.map(b => `<option ${b.gym === ord.branch ? 'selected' : ''}>${b.gym}</option>`).join('')}</select>
+        </div>
+        <div id="oAddrWrap" ${ord.mode === 'delivery' ? '' : 'hidden'}>
+          <label class="o-label" for="oAddr">Delivery address</label>
+          <textarea class="o-input" id="oAddr" rows="2" placeholder="Flat, building, landmark (free within 1 km)">${esc(ord.addr)}</textarea>
+        </div>
+      </div>
+      <div class="tray-actions">
+        <a class="btn wa block-w" id="waOrder" href="#" target="_blank" rel="noopener" data-sfx="none"><svg><use href="#i-wa"/></svg>Send order to the cafe</a>
+        <button class="btn ghost block-w" data-counter-all data-sfx="none"><svg><use href="#i-bolt"/></svg>Already here? Show it at the counter</button>
+      </div>
+      <p class="note">WhatsApp opens with your order typed out — just tap Send. Pay at the counter. Macros are approximate and exclude add-ons; custom plate prices are estimates the cafe confirms.</p>`;
+    updateReady();
+  }
+  /* ---------- order ahead via WhatsApp ---------- */
+  const WHEN = [0, 10, 15, 20, 30, 45];
+  const ord = Object.assign({ name: '', when: 20, mode: 'pickup', branch: branches[0].gym, addr: '' }, store.get('hh-order', {}));
+  const esc = v => String(v || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const readyAt = () => new Date(Date.now() + ord.when * 60000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  function updateReady() {
+    const el = $('#oReady'); if (!el) return;
+    el.innerHTML = ord.when ? `<svg><use href="#i-bolt"/></svg>Ready by <b>${readyAt()}</b> — perfect for straight after your workout` : '<svg><use href="#i-bolt"/></svg>The kitchen starts as soon as they see it';
+  }
+  function orderMessage() {
+    const t = trayTotals(), modeTxt = { pickup: 'Pick up at counter', dine: 'Eat at the cafe', delivery: 'Home delivery' }[ord.mode];
+    const lines = tray.map(l => { const m = metaOf(l), d = lineDetail(l); return `${m.custom ? '*CUSTOM*' : '*#' + m.num + '*'} ${m.code} (${m.dish}) ×${l.qty}${d ? '\n   ↳ ' + d : ''}`; });
+    return [
+      '*NEW ORDER · The Healthy Hub Cafe*',
+      `Name: *${ord.name.trim()}*`,
+      ord.mode === 'delivery' ? `Deliver to: ${ord.addr.trim()}` : `Branch: ${ord.branch}`,
+      `${modeTxt} · ${ord.when ? `in ${ord.when} min (ready by *${readyAt()}*)` : '*ASAP*'}`,
+      '',
+      ...lines,
+      '',
+      `Total: *${inr(t.price)}* · ${t.items} item${t.items > 1 ? 's' : ''}`,
+      '_Sent from the Healthy Hub menu app_',
+    ].join('\n');
+  }
+  const saveOrd = () => store.set('hh-order', ord);
+  $('#trayBody').addEventListener('input', e => {
+    const id = e.target.id;
+    if (id === 'oName') ord.name = e.target.value;
+    if (id === 'oAddr') ord.addr = e.target.value;
+    if (id === 'oBranch') ord.branch = e.target.value;
+    e.target.classList.remove('bad'); saveOrd();
+  });
+  $('#trayBody').addEventListener('change', e => { if (e.target.id === 'oBranch') { ord.branch = e.target.value; saveOrd(); } });
+  $('#trayBody').addEventListener('click', e => {
+    const opt = e.target.closest('[data-okey] .opt');
+    if (opt) {
+      const k = opt.parentElement.dataset.okey; ord[k] = k === 'when' ? +opt.dataset.val : opt.dataset.val;
+      $$('.opt', opt.parentElement).forEach(o => o.classList.toggle('on', o === opt));
+      if (k === 'mode') { $('#oAddrWrap').hidden = ord.mode !== 'delivery'; $('#oBranchWrap').hidden = ord.mode === 'delivery'; }
+      saveOrd(); updateReady(); return;
+    }
+    const send = e.target.closest('#waOrder');
+    if (send) {
+      const bad = !ord.name.trim() ? $('#oName') : (ord.mode === 'delivery' && !ord.addr.trim()) ? $('#oAddr') : null;
+      if (bad) {
+        e.preventDefault(); bad.classList.add('bad'); bad.focus({ preventScroll: true });
+        bad.scrollIntoView({ behavior: 'smooth', block: 'center' }); SFX.play('remove'); SFX.buzz([20, 40, 20]);
+        toast(bad.id === 'oName' ? 'Add your name first' : 'Add your delivery address', false); return;
+      }
+      send.href = waUrl(orderMessage()); SFX.play('add');
+      setTimeout(() => toast('WhatsApp opened — tap Send there'), 300);
+    }
+  });
+  setInterval(() => { if ($('#traySheet').classList.contains('on')) updateReady(); }, 30000);
+  $('#trayFab').addEventListener('click', () => { renderTray(); openSheet($('#traySheet')); SFX.play('open'); });
+  $('#trayFab').dataset.sfx = 'none';
+  $('#trayBody').addEventListener('click', e => {
+    if (e.target.closest('[data-close-tray]')) { closeSheet(); go('menu'); return; }
+    if (e.target.closest('[data-clear]')) { tray = []; saveTray(); renderTray(); return; }
+    if (e.target.closest('[data-counter-all]')) { showCounter(tray); return; }
+    const b = e.target.closest('[data-lq]'); if (!b) return;
+    const row = b.closest('.line'), i = +row.dataset.i;
+    tray[i].qty += +b.dataset.lq;
+    if (tray[i].qty <= 0) {
+      SFX.play('remove'); row.classList.add('out');
+      setTimeout(() => { tray.splice(i, 1); saveTray(); renderTray(); if (!tray.length) setTimeout(closeSheet, 600); }, 330);
+      return;
+    }
+    saveTray(); renderTray();
+  });
+  updateFab();
+
+  /* ---------- counter mode ---------- */
+  let wake = null;
+  function showCounter(lines) {
+    const c = $('#counter');
+    if (lines.length === 1) {
+      const l = lines[0], m = metaOf(l);
+      c.innerHTML = `
+        <img class="c-logo" src="assets/brand/logo.png" alt="">
+        <p class="c-k">Please prepare</p>
+        <div class="c-big ${m.custom ? 'cust' : ''}">${m.custom ? 'Custom' : m.num}</div>
+        <div class="c-name">${m.code}</div>
+        <p class="c-dish">${m.dish}${l.qty > 1 ? ` · ×${l.qty}` : ''}</p>
+        <div class="c-chips">${[...(m.parts || []), l.choice, l.rice].filter(Boolean).map(x => `<span>${x}</span>`).join('')}${(l.addons || []).map(id => `<span class="a">${id} · ${byA(id).name}</span>`).join('')}${(l.notes || []).map(x => `<span class="nt">${x}</span>`).join('')}</div>
+        <button class="c-close" data-sfx="close">Done</button>`;
+    } else {
+      const t = trayTotals();
+      c.innerHTML = `
+        <img class="c-logo" src="assets/brand/logo.png" alt="">
+        <p class="c-k">Order · ${t.items} item${t.items > 1 ? 's' : ''} · ${inr(t.price)}</p>
+        <div class="c-list">${lines.map((l, i) => { const m = metaOf(l); return `
+          <div class="c-line" style="animation-delay:${i * 80}ms"><span class="n ${m.custom ? 'cust' : ''}">${m.num}</span>
+            <div><b>${m.code}</b><small>${m.dish}${lineDetail(l) ? ' · ' + lineDetail(l) : ''}</small></div>
+            <span class="q">×${l.qty}</span></div>`; }).join('')}</div>
+        <button class="c-close" data-sfx="close">Done</button>`;
+    }
+    c.classList.add('on'); document.body.classList.add('locked'); SFX.play('reveal'); SFX.buzz([12, 40, 20]);
+    if ('wakeLock' in navigator) navigator.wakeLock.request('screen').then(w => wake = w).catch(() => {});
+  }
+  function closeCounter() {
+    $('#counter').classList.remove('on');
+    if (!openSheetEl) document.body.classList.remove('locked');
+    if (wake) { wake.release().catch(() => {}); wake = null; }
+  }
+  $('#counter').addEventListener('click', e => { if (e.target.closest('.c-close')) closeCounter(); });
+
+  /* ---------- build your own plate ---------- */
+  const defaultBuild = () => ({ protein: 'chicken', grams: 200, style: 'tikka', carb: 'masala', carbAmt: 75, sides: ['veg', 'salad'], notes: [] });
+  const fixBuild = b => { const pr = custom.proteins.find(x => x.id === b.protein); if (!pr.portions.includes(b.grams)) b.grams = pr.portions[Math.min(2, pr.portions.length - 1)]; const cb = custom.carbs.find(x => x.id === b.carb); if (!cb.amounts.includes(b.carbAmt)) b.carbAmt = cb.def || 0; return b; };
+  function presetFrom(n) {
+    const m = byN(n), b = defaultBuild();
+    if (['paneer', 'chicken', 'soya'].includes(m.cat)) b.protein = m.cat;
+    if (m.cat === 'salads') { b.protein = /Chicken/.test(m.dish) ? 'chicken' : /Soya/.test(m.dish) ? 'soya' : 'paneer'; b.carb = 'none'; b.sides = ['salad']; b.style = 'grill'; }
+    const d = m.dish.toLowerCase();
+    b.style = /gravy/.test(d) ? 'gravy' : /bhurji/.test(d) ? 'bhurji' : /bbq/.test(d) ? 'bbq' : /cajun/.test(d) ? 'cajun' : /peri/.test(d) ? 'peri' : /grill/.test(d) ? 'grill' : b.style;
+    if (/dosa/.test(d)) { b.carb = 'dosa'; b.carbAmt = 2; b.sides = ['chutney']; }
+    b.grams = /bhurji/.test(d) ? 100 : 200;
+    if (b.protein === 'soya') b.grams = /bhurji/.test(d) ? 30 : 50;
+    return fixBuild(b);
+  }
+  let bp = null, bqty = 1, shownMac = null;
+  function openBuilder(preset) {
+    bp = preset || store.get('hh-build2', null) || defaultBuild(); fixBuild(bp); bqty = 1; shownMac = null;
+    renderBuilder(); openSheet($('#buildSheet')); SFX.play('open');
+  }
+  const optRow = (key, list, cur, label = x => x.name, val = x => x.id) =>
+    `<div class="opts" data-bkey="${key}">${list.map(x => `<button class="opt ${String(val(x)) === String(cur) ? 'on' : ''}" data-val="${val(x)}">${label(x)}</button>`).join('')}</div>`;
+  function renderBuilder() {
+    const c = calcCustom(bp);
+    $('#buildBody').innerHTML = `
+      <div class="b-head">
+        <div><p class="eyebrow">Build your own</p><h2 id="buildTitle">Make it <em>yours.</em></h2></div>
+        <button class="d-close glass-sm" data-bclose aria-label="Close" data-sfx="none"><svg><use href="#i-close"/></svg></button>
+      </div>
+      <div class="b-live glass">
+        <div class="b-live-top"><b id="bName">${c.title}</b><span class="b-price"><small>est.</small> <span id="bPrice">${inr(c.price)}</span></span></div>
+        <div class="b-macros">
+          ${[['kcal', 'kcal', 900, 'var(--terra)'], ['p', 'Protein', 80, 'var(--green)'], ['c', 'Carbs', 120, 'var(--gold)'], ['f', 'Fats', 60, 'var(--leaf)']].map(([k, lab, max, col]) => `
+            <div class="bm"><b data-m="${k}">${k === 'kcal' ? 0 : '0g'}</b><span>${lab}</span><i><u data-bar="${k}" data-max="${max}" style="background:${col}"></u></i></div>`).join('')}
+        </div>
+      </div>
+      <div class="b-step"><h4><span>1</span>Protein</h4>
+        <div class="b-prot">${custom.proteins.map(x => `
+          <button class="bp ${x.id === bp.protein ? 'on' : ''}" data-prot="${x.id}"><img src="${x.img}" alt=""><b>${x.name}</b><small>${x.sub}</small><i class="dot ${x.veg ? 'veg' : 'nonveg'}"></i></button>`).join('')}</div></div>
+      <div class="b-step" id="bPortion"><h4><span>2</span>Portion <em class="raw">${bp.protein === 'soya' ? 'dry weight' : 'raw weight'}</em></h4>${optRow('grams', custom.proteins.find(x => x.id === bp.protein).portions, bp.grams, x => x + ' g', x => x)}</div>
+      <div class="b-step"><h4><span>3</span>Cooking style</h4>${optRow('style', custom.styles, bp.style)}</div>
+      <div class="b-step"><h4><span>4</span>Carbs</h4>${optRow('carb', custom.carbs, bp.carb)}
+        ${bp.carb !== 'none' ? `<div class="b-qty"><span>${custom.carbs.find(x => x.id === bp.carb).per === 'g' ? 'Uncooked weight' : 'How many?'}</span>${optRow('carbAmt', custom.carbs.find(x => x.id === bp.carb).amounts, bp.carbAmt, x => custom.carbs.find(c => c.id === bp.carb).per === 'g' ? x + ' g' : '×' + x, x => x)}</div>` : ''}</div>
+      <div class="b-step"><h4><span>5</span>Sides</h4><div class="opts multi" data-bkey="sides">${custom.sides.map(x => `<button class="opt ${bp.sides.includes(x.id) ? 'on' : ''}" data-val="${x.id}">${x.name}${x.unit ? ` <small>${x.unit}</small>` : ''}</button>`).join('')}</div></div>
+      <div class="b-step"><h4><span>6</span>Special requests</h4><div class="opts multi" data-bkey="notes">${notes.map(x => `<button class="opt ${bp.notes.includes(x) ? 'on' : ''}" data-val="${x}">${x}</button>`).join('')}</div></div>
+      <p class="note left">Macros use raw-weight values (USDA / IFCT reference data) for exactly what's weighed in the kitchen, plus 3 g oil. Price is an estimate from our add-on rates; the cafe confirms the final price.</p>
+      <button class="counter-link" data-bcounter data-sfx="none"><svg><use href="#i-bolt"/></svg>Show this to the counter</button>
+      <div class="d-actions">
+        <div class="stepper glass-sm"><button data-bq="-1" aria-label="Less"><svg><use href="#i-minus"/></svg></button><b id="bqty">${bqty}</b><button data-bq="1" aria-label="More"><svg><use href="#i-plus"/></svg></button></div>
+        <button class="btn primary" id="bAdd" data-sfx="none">Add to tray · <span id="bAddPrice">${inr(c.price * bqty)}</span></button>
+      </div>`;
+    updateLive(true);
+  }
+  function updateLive(first) {
+    const c = calcCustom(bp), from = shownMac || { kcal: 0, p: 0, c: 0, f: 0 };
+    $('#bName').textContent = c.title; $('#bPrice').textContent = inr(c.price); $('#bAddPrice').textContent = inr(c.price * bqty);
+    ['kcal', 'p', 'c', 'f'].forEach(k => {
+      const el = $(`[data-m="${k}"]`), bar = $(`[data-bar="${k}"]`), a = from[k], z = c[k], t0 = performance.now(), dur = reduce ? 1 : 650;
+      bar.style.width = Math.min(100, z / +bar.dataset.max * 100) + '%';
+      const step = now => { const q = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - q, 3), v = a + (z - a) * e; el.textContent = k === 'kcal' ? Math.round(v) : (q < 1 ? Math.round(v) : z) + 'g'; if (q < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+      if (!first && a !== z) { el.parentElement.classList.remove('pulse'); void el.offsetWidth; el.parentElement.classList.add('pulse'); }
+    });
+    shownMac = c; store.set('hh-build2', bp);
+  }
+  $('#buildBody').addEventListener('click', e => {
+    const t = e.target;
+    if (t.closest('[data-bclose]')) return closeSheet();
+    const pb = t.closest('[data-prot]');
+    if (pb) { bp.protein = pb.dataset.prot; fixBuild(bp); const y = $('#buildBody').scrollTop; renderBuilder(); $('#buildBody').scrollTop = y; return; }
+    const opt = t.closest('.opt');
+    if (opt) {
+      const row = opt.parentElement, k = row.dataset.bkey; if (!k) return;
+      if (row.classList.contains('multi')) { toggleIn(bp[k], opt.dataset.val); opt.classList.toggle('on'); return k === 'sides' ? updateLive() : null; }
+      const v = opt.dataset.val; bp[k] = (k === 'grams' || k === 'carbAmt') ? +v : v;
+      if (k === 'carb') { bp.carbAmt = custom.carbs.find(x => x.id === v).def || 0; const y = $('#buildBody').scrollTop; renderBuilder(); $('#buildBody').scrollTop = y; return; }
+      $$('.opt', row).forEach(o => o.classList.toggle('on', o === opt)); return updateLive();
+    }
+    const q = t.closest('[data-bq]');
+    if (q) { bqty = Math.max(1, Math.min(20, bqty + +q.dataset.bq)); $('#bqty').textContent = bqty; bounce($('#bqty')); return updateLive(); }
+    if (t.closest('#bAdd')) { addToTray({ n: 'C', custom: JSON.parse(JSON.stringify({ ...bp, notes: [] })), notes: [...bp.notes], addons: [], qty: bqty }, $('.bp.on img')); setTimeout(() => closeSheet(true), 380); return; }
+    if (t.closest('[data-bcounter]')) showCounter([{ n: 'C', custom: { ...bp, notes: [] }, notes: [...bp.notes], addons: [], qty: bqty }]);
+  });
+  document.addEventListener('click', e => { if (e.target.closest('[data-build]')) openBuilder(); });
+
+  /* ---------- planner ---------- */
+  const plan = { goal: 'muscle', diet: 'any', budget: 250 };
+  function positionSeg() {
+    $$('.seg').forEach(seg => {
+      const on = $('button.on', seg), pill = $('.seg-pill', seg);
+      if (!on || !on.offsetWidth) return;
+      pill.style.width = on.offsetWidth + 'px'; pill.style.transform = `translateX(${on.offsetLeft - 4}px)`;
+    });
+  }
+  $$('.seg').forEach(seg => seg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $$('button', seg).forEach(x => x.classList.toggle('on', x === b));
+    if (b.dataset.goal) plan.goal = b.dataset.goal;
+    if (b.dataset.diet) plan.diet = b.dataset.diet;
+    positionSeg(); renderPicks();
+  }));
+  const range = $('#budget');
+  let lastStep = 250;
+  range.addEventListener('input', () => {
+    plan.budget = +range.value; $('#budgetOut').textContent = inr(plan.budget);
+    range.style.setProperty('--p', ((plan.budget - 120) / 130 * 100) + '%');
+    if (plan.budget !== lastStep) { SFX.play('tick'); SFX.buzz(3); lastStep = plan.budget; }
+    renderPicks();
+  });
+  function score(m) {
+    if (plan.goal === 'muscle') return m.p * 3 + m.kcal * 0.06 + m.c * 0.3;
+    if (plan.goal === 'cut') return (m.p / m.kcal) * 1000 - m.f * 0.6 - Math.max(0, m.kcal - 450) * 0.08;
+    const tot = m.p * 4 + m.c * 4 + m.f * 9, pP = m.p * 4 / tot, cP = m.c * 4 / tot, fP = m.f * 9 / tot;
+    return 100 - (Math.abs(pP - .3) + Math.abs(cP - .4) + Math.abs(fP - .3)) * 120 + m.p * .4;
+  }
+  function reason(m) {
+    if (plan.goal === 'muscle') return `${m.p} g protein and ${m.kcal} kcal to fuel growth`;
+    if (plan.goal === 'cut') return `${(m.p / m.kcal * 100).toFixed(1)} g protein per 100 kcal`;
+    const tot = m.p * 4 + m.c * 4 + m.f * 9;
+    return `Balanced split · ${Math.round(m.p * 400 / tot)}% P / ${Math.round(m.c * 400 / tot)}% C / ${Math.round(m.f * 900 / tot)}% F`;
+  }
+  function renderPicks() {
+    const pool = meals.filter(m => m.kcal != null && m.price <= plan.budget && (plan.diet === 'any' || (plan.diet === 'veg') === m.veg));
+    const top = pool.sort((a, b) => score(b) - score(a)).slice(0, 3);
+    const label = { muscle: 'Built for gains', cut: 'Lean and filling', fit: 'Everyday balance' }[plan.goal];
+    $('#picks').innerHTML = top.length ? `<div class="pick-head"><h2>${label}</h2><span>Top ${top.length} of ${pool.length}</span></div>` +
+      top.map((m, i) => mealCard(m, `<span class="rank">#${i + 1} PICK</span>`, reason(m))).join('')
+      : `<div class="empty"><p>No plates in that budget. Try raising it a little.</p></div>`;
+    observe($('#picks'));
+  }
+  function renderPlanner() {
+    requestAnimationFrame(positionSeg);
+    renderPicks();
+    const lb = meals.filter(m => m.p).map(m => ({ m, v: m.p / m.price * 100 })).sort((a, b) => b.v - a.v).slice(0, 8);
+    const max = lb[0].v;
+    $('#leaderboard').innerHTML = lb.map(({ m, v }) => `
+      <div class="lb-row" data-n="${m.n}" style="cursor:pointer"><span class="n">${pad(m.n)}</span>
+        <div><b>${m.code}</b><small>${m.dish} · ${inr(m.price)}</small><div class="lb-bar"><i data-w="${(v / max * 100).toFixed(0)}%"></i></div></div>
+        <strong>${v.toFixed(1)} g</strong></div>`).join('');
+  }
+  $('#leaderboard').addEventListener('click', e => { const r = e.target.closest('[data-n]'); if (r) { SFX.play('open'); openMeal(+r.dataset.n); } });
+  range.style.setProperty('--p', '100%');
+
+  /* ---------- pass ---------- */
+  $('#plans').innerHTML = plans.map(p => `
+    <div class="plan glass reveal ${p.tone}" data-plan="${p.id}">
+      <div class="plan-img"><img src="${p.img}" alt="" loading="lazy"><span class="badge">${p.id === 'veg' ? 'Veg' : 'Non-veg'}</span></div>
+      <div class="plan-body">
+        <h3>${p.name}</h3>
+        <div class="plan-price"><strong>${inr(p.price)}</strong><span>/ pass</span></div>
+        <div class="plan-stats">
+          <div><b>${p.meals}</b><small>Meals</small></div>
+          <div><b>${p.days}</b><small>Days valid</small></div>
+          <div><b>${inr(Math.round(p.price / p.meals))}</b><small>Per meal</small></div>
+        </div>
+        ${p.note ? `<p class="plan-note">${p.note}</p>` : ''}
+        <a class="btn ${p.tone === 'green' ? 'primary' : 'terra'} block-w" target="_blank" rel="noopener"
+           href="${waUrl(`Hi Healthy Hub Cafe! I'd like to subscribe to the ${p.name} (${inr(p.price)}, ${p.meals} meals, ${p.days} days).`)}">
+           <svg><use href="#i-wa"/></svg>Get this pass</a>
+      </div>
+    </div>`).join('');
+  // 3D tilt
+  $$('.plan').forEach(card => {
+    card.addEventListener('pointermove', e => {
+      if (reduce || e.pointerType === 'touch') return;
+      const r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+      card.style.transform = `rotateY(${x * 8}deg) rotateX(${-y * 8}deg)`;
+    });
+    card.addEventListener('pointerleave', () => card.style.transform = '');
+  });
+  $('#rules').innerHTML = planRules.map(r => `<li><svg><use href="#i-check"/></svg>${r}</li>`).join('');
+
+  function renderTracker() {
+    const t = store.get('hh-pass', null), el = $('#tracker');
+    if (!t) {
+      const today = new Date().toISOString().slice(0, 10);
+      el.innerHTML = `
+        <h3>Track your pass</h3><p class="sub">Already subscribed? Keep count of your meals right here. Saved on this phone only.</p>
+        <div class="field"><label class="label" for="tp">Plan</label><select id="tp">${plans.map(p => `<option value="${p.id}">${p.name}</option>`).join('')}</select></div>
+        <div class="field"><label class="label" for="ts">Start date</label><input id="ts" type="date" value="${today}" max="${today}"></div>
+        <div class="field"><label class="label" for="tu">Meals already used</label><input id="tu" type="number" min="0" max="26" value="0" inputmode="numeric"></div>
+        <button class="btn primary block-w" id="startTrk" data-sfx="select">Start tracking</button>`;
+      $('#startTrk').onclick = () => {
+        store.set('hh-pass', { plan: $('#tp').value, start: $('#ts').value, used: Math.max(0, Math.min(26, +$('#tu').value || 0)) });
+        renderTracker(); toast('Pass tracker ready');
+      };
+      return;
+    }
+    const p = plans.find(x => x.id === t.plan) || plans[0];
+    const left = p.meals - t.used;
+    const start = new Date(t.start + 'T00:00'), exp = new Date(start); exp.setDate(exp.getDate() + p.days);
+    const daysLeft = Math.max(0, Math.ceil((exp - new Date()) / 864e5));
+    const C = 2 * Math.PI * 50, off = C - (left / p.meals) * C;
+    el.innerHTML = `
+      <h3>${p.name}</h3><p class="sub">Saved on this phone only · the cafe's records are final.</p>
+      <div class="trk">
+        <div class="trk-ring"><svg viewBox="0 0 118 118"><defs><linearGradient id="trkGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E9C3D"/><stop offset="1" stop-color="#1D4A2D"/></linearGradient></defs>
+          <circle class="bg" cx="59" cy="59" r="50"/><circle class="fg" cx="59" cy="59" r="50" stroke-dasharray="${C}" stroke-dashoffset="${C}"/></svg>
+          <div><b id="trkLeft">${left}</b><small>meals left</small></div></div>
+        <div class="trk-info">
+          <div><span>Used</span><b>${t.used} / ${p.meals}</b></div>
+          <div><span>Days left</span><b>${daysLeft}</b></div>
+          <div><span>Expires</span><b>${exp.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</b></div>
+        </div>
+      </div>
+      <div class="trk-actions">
+        <button class="btn primary" id="logMeal" data-sfx="none" ${left <= 0 ? 'disabled' : ''}><svg><use href="#i-plus"/></svg>Log a meal</button>
+        <button class="btn ghost" id="undoMeal" ${t.used <= 0 ? 'disabled' : ''}>Undo</button>
+        <button class="btn ghost" id="resetTrk" style="flex:.6">Reset</button>
+      </div>`;
+    requestAnimationFrame(() => setTimeout(() => { const fg = $('.trk-ring .fg', el); if (fg) fg.style.strokeDashoffset = off; }, 80));
+    $('#logMeal').onclick = () => { t.used = Math.min(p.meals, t.used + 1); store.set('hh-pass', t); SFX.play('add'); renderTracker(); toast(`Meal logged · ${p.meals - t.used} left`); };
+    $('#undoMeal').onclick = () => { t.used = Math.max(0, t.used - 1); store.set('hh-pass', t); renderTracker(); };
+    $('#resetTrk').onclick = e => {
+      const b = e.currentTarget;
+      if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = 'Sure?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = 'Reset'; } }, 2500); return; }
+      try { localStorage.removeItem('hh-pass'); } catch (err) {} renderTracker(); toast('Tracker reset');
+    };
+  }
+
+  /* ---------- info ---------- */
+  const pIcons = ['i-leaf', 'i-bolt', 'i-chef', 'i-check'];
+  $('#promise').innerHTML = promise.map(([b, s], i) => `<div><span class="pi"><svg><use href="#${pIcons[i]}"/></svg></span><b>${b}</b><small>${s}</small></div>`).join('');
+  $('#branches').innerHTML = branches.map(b => `
+    <a class="branch" target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(b.gym + ' ' + b.area + ' Pune')}">
+      <span class="bn">${b.n}</span><div><b>${b.gym}</b><small>${b.area}</small></div><svg><use href="#i-pin"/></svg></a>`).join('');
+  $('#waLink').href = waUrl('Hi Healthy Hub Cafe!');
+  $('#waCustom').href = waUrl('Hi Healthy Hub Cafe! I\'d like a customised meal plan. My goal: ');
+  $('#waDelivery').href = waUrl('Hi Healthy Hub Cafe! I\'d like to order for home delivery.');
+  $('#igLink').href = `https://www.instagram.com/${contact.instagram}/`;
+
+  addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['menu','goals','pass','info'].includes(v)) go(v, false); });
+
+  /* ---------- boot ---------- */
+  renderMenu();
+  observe(document);
+  const initial = (location.hash || '').slice(1);
+  requestAnimationFrame(() => {
+    moveTabPill(false); positionChipPill();
+    if (['goals', 'pass', 'info'].includes(initial)) go(initial, false);
+  });
+  document.fonts && document.fonts.ready.then(() => { moveTabPill(false); positionChipPill(); positionSeg(); });
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
