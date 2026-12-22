@@ -292,7 +292,7 @@
     openSheetEl = null; if (!silent) SFX.play('close');
   }
   scrim.addEventListener('click', () => closeSheet());
-  addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#counter').classList.contains('on')) closeCounter(); else closeSheet(); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#pay').classList.contains('on')) closePay(); else if ($('#counter').classList.contains('on')) closeCounter(); else closeSheet(); } });
   // drag to dismiss
   $$('.sheet').forEach(sh => {
     let y0 = null, dy = 0;
@@ -488,37 +488,20 @@
         <div class="opts o-when" data-okey="when">${WHEN.map(w => `<button class="opt ${w === ord.when ? 'on' : ''}" data-val="${w}">${w ? w + ' min' : 'ASAP'}</button>`).join('')}</div>
         <p class="o-ready" id="oReady"></p>
         <p class="o-label">Payment</p>
-        <div class="opts o-pay" data-okey="pay" id="oPay">${payOptions().map(([v, l]) => `<button class="opt ${v === ord.pay ? 'on' : ''}" data-val="${v}">${l}</button>`).join('')}</div>
-        <p class="o-paynote" id="oPayNote">${payNote()}</p>
+        <div class="o-upi"><i class="o-upi-ic"><svg><use href="#i-qr"/></svg></i><div><b>Pay first with UPI</b><span>GPay, PhonePe, Paytm or any UPI app. Your order goes to the kitchen once it's paid.</span></div></div>
       </div>
       <div class="tray-actions">
-        <a class="btn wa block-w" id="waOrder" href="#" target="_blank" rel="noopener" data-sfx="none"><svg><use href="#i-wa"/></svg>Send order to the cafe</a>
-        <a class="btn terra block-w" id="upiPay" href="#" hidden><svg><use href="#i-bolt"/></svg>Pay ${inr(t.price)} now with UPI</a>
+        <button class="btn terra block-w" id="payOrder" data-sfx="none"><svg><use href="#i-qr"/></svg>Pay ${inr(t.price)} &amp; place order</button>
         <button class="btn ghost block-w" data-counter-all data-sfx="none"><svg><use href="#i-bolt"/></svg>Already here? Show it at the counter</button>
       </div>
-      <p class="note">WhatsApp opens with your order typed out — just tap Send. All meals are freshly cooked to order. Macros are calculated from raw ingredient weights; add-ons not included. Custom plate prices are estimates the cafe confirms.</p>`;
+      <p class="note">After paying, WhatsApp opens with your order typed out — just tap Send. All meals are freshly cooked to order. Macros are calculated from raw ingredient weights; add-ons not included. Custom plate prices are estimates the cafe confirms.</p>`;
     updateReady();
   }
   /* ---------- order ahead via WhatsApp: delivery + payment ---------- */
   const WHEN = [0, 10, 15, 20, 30, 45];
   const ord = Object.assign({ name: '', when: 20, mode: 'pickup', branch: branches[0].gym, addr: '', land: '', loc: '', pay: 'counter' }, store.get('hh-order', {}));
   const esc = v => String(v || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const hasUpi = () => !!(contact.upiId || '').trim();
-  function payOptions() {
-    const o = ord.mode === 'delivery' ? [['cod', 'Cash on delivery'], ['upi-door', 'UPI on delivery']] : [['counter', 'Pay at counter']];
-    if (hasUpi()) o.push(['upi', 'Pay now (UPI)']);
-    return o;
-  }
-  function fixPay() { const ids = payOptions().map(x => x[0]); if (!ids.includes(ord.pay)) ord.pay = ids[0]; }
-  function payNote() {
-    return {
-      counter: 'Pay by cash or UPI when you collect your order.',
-      cod: 'Pay cash to the delivery person. Keep change handy.',
-      'upi-door': 'Scan the cafe\u2019s UPI QR when your order arrives.',
-      upi: `After sending your order, tap \u201cPay now\u201d to pay ${''}with any UPI app (GPay, PhonePe, Paytm). Show the payment screen at pickup.`,
-    }[ord.pay] || '';
-  }
-  const payLabel = () => ({ counter: 'Pay at counter (cash/UPI)', cod: 'Cash on delivery', 'upi-door': 'UPI on delivery', upi: 'Paid by UPI \u2014 check screenshot' }[ord.pay]);
+  const payRef = () => { if (!ord.ref || ord.refAt < Date.now() - 3600e3) { ord.ref = 'HH-' + String(Math.floor(1000 + Math.random() * 9000)); ord.refAt = Date.now(); } return ord.ref; };
   const readyAt = () => new Date(Date.now() + ord.when * 60000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
   function updateReady() {
     const el = $('#oReady'); if (!el) return;
@@ -526,13 +509,10 @@
     el.innerHTML = ord.when ? `<svg><use href="#i-bolt"/></svg>${dl ? 'Arrives around' : 'Ready by'} <b>${readyAt()}</b>${dl ? '' : ' \u2014 perfect for straight after your workout'}` : `<svg><use href="#i-bolt"/></svg>${dl ? 'Out for delivery as soon as it\u2019s cooked' : 'The kitchen starts as soon as they see it'}`;
   }
   function refreshOrderUI() {
-    fixPay();
     const dl = ord.mode === 'delivery';
     $('#oAddrWrap').hidden = !dl;
     $('#oBranchLbl').textContent = dl ? 'Nearest branch' : 'Branch';
     $('#oWhenLbl').textContent = dl ? 'Deliver in' : 'Ready in';
-    $('#oPay').innerHTML = payOptions().map(([v, l]) => `<button class="opt ${v === ord.pay ? 'on' : ''}" data-val="${v}">${l}</button>`).join('');
-    $('#oPayNote').textContent = payNote();
     updateReady();
   }
   function orderMessage() {
@@ -548,11 +528,13 @@
       ...lines,
       '',
       `Total: *${inr(t.price)}* \u00b7 ${t.items} item${t.items > 1 ? 's' : ''}`,
-      `Payment: *${payLabel()}*`,
+      `Payment: *PAID ${inr(t.price)} by UPI*`,
+      `UPI txn ID: *${(ord.utr || '').trim()}* \u00b7 Ref ${payRef()}`,
+      '_Please check it in Paytm before cooking_',
       '_Sent from the Healthy Hub menu app_',
     ].join('\n');
   }
-  const upiLink = amount => `upi://pay?pa=${encodeURIComponent(contact.upiId)}&pn=${encodeURIComponent('The Healthy Hub Cafe')}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Order ' + (ord.name || '').trim())}`;
+  const upiLink = amount => `upi://pay?pa=${contact.upiId}&pn=${encodeURIComponent(contact.upiName)}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent((payRef() + ' ' + (ord.name || '').trim()).trim().slice(0, 40))}`;
   const saveOrd = () => store.set('hh-order', ord);
   $('#trayBody').addEventListener('input', e => {
     const id = e.target.id;
@@ -568,7 +550,7 @@
     if (opt) {
       const k = opt.parentElement.dataset.okey; ord[k] = k === 'when' ? +opt.dataset.val : opt.dataset.val;
       $$('.opt', opt.parentElement).forEach(o => o.classList.toggle('on', o === opt));
-      if (k === 'mode') refreshOrderUI(); else { $('#oPayNote').textContent = payNote(); updateReady(); }
+      if (k === 'mode') refreshOrderUI(); else updateReady();
       saveOrd(); return;
     }
     const loc = e.target.closest('#oLoc');
@@ -584,21 +566,100 @@
       } catch (err) { lbl.textContent = 'Add my exact location (Google Maps pin)'; toast('Location isn\u2019t available here', false); }
       return;
     }
-    const send = e.target.closest('#waOrder');
-    if (send) {
+    if (e.target.closest('#payOrder')) {
       const dl = ord.mode === 'delivery';
       const bad = !ord.name.trim() ? $('#oName') : (dl && !ord.addr.trim()) ? $('#oAddr') : null;
       if (bad) {
-        e.preventDefault(); bad.classList.add('bad'); bad.focus({ preventScroll: true });
+        bad.classList.add('bad'); bad.focus({ preventScroll: true });
         bad.scrollIntoView({ behavior: 'smooth', block: 'center' }); SFX.play('remove'); SFX.buzz([20, 40, 20]);
         toast(bad.id === 'oName' ? 'Add your name first' : 'Add your delivery address', false); return;
       }
-      send.href = waUrl(orderMessage()); SFX.play('add');
-      logToday(tray.map(l => ({ ...metaOf(l), qty: l.qty, linePrice: cfgPrice(l) })));
-      if (ord.pay === 'upi' && hasUpi()) { const u = $('#upiPay'); u.href = upiLink(trayTotals().price); u.hidden = false; }
-      setTimeout(() => toast(ord.pay === 'upi' ? 'Tap Send in WhatsApp, then Pay now' : 'WhatsApp opened \u2014 tap Send there'), 300);
+      saveOrd(); showPay();
     }
   });
+  /* ---------- pay-first UPI screen ---------- */
+  function qrSvg(text) {
+    const q = qrcode(0, 'H'); q.addData(text); q.make();
+    const n = q.getModuleCount(), hole = Math.ceil(n * 0.22) | 1, h0 = (n - hole) / 2;
+    const finder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+    let dots = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (!q.isDark(r, c) || finder(r, c)) continue;
+      if (r >= h0 - .5 && r < h0 + hole && c >= h0 - .5 && c < h0 + hole) continue;
+      dots += `<rect x="${c + .04}" y="${r + .04}" width=".92" height=".92" rx=".3"/>`;
+    }
+    const eye = (x, y) => `<rect x="${x + .5}" y="${y + .5}" width="6" height="6" rx="2" fill="none" stroke="#1D4A2D" stroke-width="1"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" rx="1" fill="#B4532A"/>`;
+    const cx = n / 2, lr = hole / 2;
+    return `<svg class="qr-svg" viewBox="-2 -2 ${n + 4} ${n + 4}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="UPI payment QR">
+      <defs><linearGradient id="qrg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2E6B3B"/><stop offset="1" stop-color="#14361F"/></linearGradient></defs>
+      <rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" rx="3" fill="#FBF8F1"/>
+      <g fill="url(#qrg)">${dots}</g>${eye(0, 0)}${eye(n - 7, 0)}${eye(0, n - 7)}
+      <circle cx="${cx}" cy="${cx}" r="${lr}" fill="#FBF8F1"/><circle cx="${cx}" cy="${cx}" r="${lr - .6}" fill="#F4EEE2" stroke="#1D4A2D" stroke-width=".25"/>
+      <image href="assets/brand/logo.png" x="${cx - lr + .9}" y="${cx - lr + .9}" width="${(lr - .9) * 2}" height="${(lr - .9) * 2}"/></svg>`;
+  }
+  function showPay() {
+    const t = trayTotals(), link = upiLink(t.price), p = $('#pay');
+    p.innerHTML = `
+      <button class="pay-x" data-pay-close aria-label="Close"><svg><use href="#i-close"/></svg></button>
+      <div class="pay-in">
+        <p class="pay-step"><span>1</span>Pay <i></i><span class="off">2</span>Place order</p>
+        <div class="pay-amt">${inr(t.price)}</div>
+        <p class="pay-to">to <b>${esc(contact.upiName)}</b> · ${t.items} item${t.items > 1 ? 's' : ''}</p>
+        <div class="qr-card"><div class="qr-wrap">${qrSvg(link)}<i class="qr-scan"></i></div>
+          <div class="qr-id"><span>UPI ID</span><b>${contact.upiId}</b><button data-copy-upi aria-label="Copy UPI ID"><svg><use href="#i-copy"/></svg></button></div>
+          <p class="qr-apps">Scan with GPay · PhonePe · Paytm · any UPI app</p></div>
+        <a class="btn terra block-w" id="payApp" href="${link}" data-sfx="none"><svg><use href="#i-bolt"/></svg>Pay ${inr(t.price)} in my UPI app</a>
+        <button class="btn ghost block-w" data-save-qr data-sfx="none"><svg><use href="#i-down"/></svg>Save QR · pay from gallery</button>
+        <div class="pay-done">
+          <label for="oUtr">After paying, enter the UPI transaction ID</label>
+          <input class="o-input" id="oUtr" inputmode="numeric" autocomplete="off" placeholder="12-digit UTR / UPI ref (last 4 is fine)" value="${esc(ord.utr || '')}">
+          <a class="btn wa block-w" id="waOrder" href="#" target="_blank" rel="noopener" data-sfx="none" aria-disabled="true"><svg><use href="#i-wa"/></svg>I've paid · place order</a>
+          <p class="pay-fine">Order ref <b>${payRef()}</b>. The cafe checks the payment in Paytm, then starts cooking. Wrong amount or problem? Message the cafe on WhatsApp.</p>
+        </div>
+      </div>`;
+    saveOrd(); updateUtr();
+    p.classList.add('on'); document.body.classList.add('locked'); SFX.play('open'); SFX.buzz(12);
+  }
+  const utrOk = () => (ord.utr || '').replace(/\D/g, '').length >= 4;
+  function updateUtr() { const w = $('#waOrder'); if (w) { w.classList.toggle('dim', !utrOk()); w.setAttribute('aria-disabled', String(!utrOk())); } }
+  function closePay() { $('#pay').classList.remove('on'); if (!$('#traySheet').classList.contains('on')) document.body.classList.remove('locked'); SFX.play('close'); }
+  $('#pay').addEventListener('input', e => { if (e.target.id === 'oUtr') { ord.utr = e.target.value; e.target.classList.remove('bad'); saveOrd(); updateUtr(); } });
+  $('#pay').addEventListener('click', e => {
+    if (e.target.closest('[data-pay-close]')) { closePay(); return; }
+    if (e.target.closest('#payApp')) { SFX.play('select'); setTimeout(() => $('#oUtr') && $('#oUtr').scrollIntoView({ behavior: 'smooth', block: 'center' }), 1200); return; }
+    if (e.target.closest('[data-copy-upi]')) { (navigator.clipboard ? navigator.clipboard.writeText(contact.upiId) : Promise.reject()).then(() => toast('UPI ID copied'), () => toast(contact.upiId)); SFX.play('tick'); return; }
+    if (e.target.closest('[data-save-qr]')) { saveQr(); return; }
+    const send = e.target.closest('#waOrder');
+    if (send) {
+      if (!utrOk()) { e.preventDefault(); const u = $('#oUtr'); u.classList.add('bad'); u.focus(); SFX.play('remove'); SFX.buzz([20, 40, 20]); toast('Pay first, then enter the UPI transaction ID', false); return; }
+      send.href = waUrl(orderMessage()); SFX.play('add');
+      logToday(tray.map(l => ({ ...metaOf(l), qty: l.qty, linePrice: cfgPrice(l) })));
+      setTimeout(() => { toast('WhatsApp opened \u2014 tap Send there'); ord.ref = ''; ord.utr = ''; saveOrd(); }, 400);
+    }
+  });
+  function saveQr() {
+    const svg = $('#pay .qr-svg'); if (!svg) return;
+    const logo = new Image(); logo.src = 'assets/brand/logo.png';
+    logo.onload = () => {
+      const S = 1080, cv = document.createElement('canvas'); cv.width = S; cv.height = Math.round(S * 1.3);
+      const g = cv.getContext('2d'); g.fillStyle = '#F4EEE2'; g.fillRect(0, 0, cv.width, cv.height);
+      const src = svg.outerHTML.replace(/<image[^>]*\/?>(<\/image>)?/, '');
+      const im = new Image();
+      im.onload = () => {
+        g.fillStyle = '#1D4A2D'; g.textAlign = 'center'; g.font = '700 54px Georgia, serif';
+        g.fillText(contact.upiName, S / 2, 120);
+        g.font = '700 84px Georgia, serif'; g.fillStyle = '#B4532A'; g.fillText(inr(trayTotals().price), S / 2, 225);
+        const q = 860, x = (S - q) / 2, y = 280; g.drawImage(im, x, y, q, q);
+        const lw = q * 0.15; g.drawImage(logo, S / 2 - lw / 2, y + q / 2 - lw / 2, lw, lw);
+        g.fillStyle = '#3B4A3E'; g.font = '600 34px system-ui, sans-serif'; g.fillText('UPI ID: ' + contact.upiId, S / 2, y + q + 70);
+        g.font = '500 28px system-ui, sans-serif'; g.fillText('Ref ' + payRef() + ' \u00b7 open GPay/PhonePe/Paytm \u2192 scan \u2192 upload from gallery', S / 2, y + q + 120);
+        const a = document.createElement('a'); a.download = `HealthyHub-pay-${payRef()}.png`; a.href = cv.toDataURL('image/png'); a.click();
+        toast('QR saved \u2014 open your UPI app and scan from gallery');
+      };
+      im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src);
+    };
+    SFX.play('select');
+  }
   setInterval(() => { if ($('#traySheet').classList.contains('on')) updateReady(); }, 30000);
   $('#trayFab').addEventListener('click', () => { renderTray(); openSheet($('#traySheet')); SFX.play('open'); });
   $('#trayFab').dataset.sfx = 'none';

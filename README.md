@@ -38,6 +38,7 @@ A phone app that opens from a QR code on the table. No install, no login.
 | **Build your own plate** | Chicken, paneer, soya or tofu · 7 cooking styles · rice by uncooked weight, dosa or bread · sides · special requests |
 | **Raw-weight macros** | USDA FoodData Central and IFCT 2017 reference values, plus the cafe's 3 g of oil per dish |
 | **Order ahead** | Name, branch, pickup, dine-in or delivery, and a "ready in" time, sent to the kitchen as a formatted WhatsApp message |
+| **Pay first (UPI)** | A themed UPI QR with the exact amount, one-tap pay in GPay/PhonePe/Paytm, then the order is placed with the UPI transaction ID for the cafe to check |
 | **Counter screen** | Shows the order number in huge type for the chef, and keeps the phone screen awake |
 | **Plate planner** | Ranks plates for building muscle, losing fat or staying fit, by diet and budget, plus protein per ₹100 |
 | **Monthly pass** | Veg and non-veg meal passes, with a meal tracker kept on the customer's phone |

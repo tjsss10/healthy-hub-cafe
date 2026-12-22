@@ -219,8 +219,9 @@ window.HH = (() => {
     phoneDisplay: '85303 96501',
     instagram: 'thehealthyhubcafe',
     delivery: 'Free home delivery within a 1 km radius.',
-    // The cafe's UPI ID (e.g. healthyhub@okaxis). Leave empty to hide the "Pay now (UPI)" option.
-    upiId: '',
+    // The cafe's UPI ID (from their Paytm QR). Every order-ahead is paid here first.
+    upiId: 'paytm.s3x1kqs@pty',
+    upiName: 'The Healthy Hub',
   };
 
   return { categories, meals, addons, plans, planRules, branches, promise, contact, RICE, custom, notes };
