@@ -41,12 +41,21 @@ A phone app that opens from a QR code on the table. No install, no login.
 | **Raw-weight macros** | USDA FoodData Central and IFCT 2017 reference values, plus the cafe's 3 g of oil per dish |
 | **Order ahead** | Name, branch, pickup, dine-in or home delivery (address, landmark, map pin), and a "ready in" time, sent to the kitchen as a formatted WhatsApp message |
 | **Daily budget** | Works out each customer's calories, protein, carbs, fat and food money for the day, and shows how much each plate uses |
-| **Pay first (UPI)** | A themed UPI QR with the exact amount, one-tap pay in GPay/PhonePe/Paytm, then the order is placed with the UPI transaction ID for the cafe to check |
+| **Pay online** | Razorpay checkout (UPI apps, cards), verified on the server, with the cafe's own Paytm QR and pay-at-counter as fallbacks |
 | **Counter screen** | Shows the order number in huge type for the chef, and keeps the phone screen awake |
 | **Plate planner** | Ranks plates for building muscle, losing fat or staying fit, by diet and budget, plus protein per ₹100 |
 | **Monthly pass** | Veg and non-veg meal passes, with a meal tracker kept on the customer's phone |
 | **Design** | Clean cream and forest-green UI with an optional dark mode, round-plate menu cards, spring animations, sounds generated in the browser and haptics |
 | **PWA** | Can be installed from the browser and works offline through a service worker |
+
+## Online payments (Razorpay)
+
+Zomato-style checkout: the customer taps **Pay**, picks Google Pay, PhonePe, Paytm or any UPI app, enters their PIN, and the order is confirmed automatically.
+
+- `api/pay-order.js` works out the bill **on the server** from the menu data and creates a Razorpay order, so the amount can't be changed in the browser.
+- `api/pay-verify.js` checks Razorpay's signature and asks Razorpay for the payment status before the order is marked as paid.
+- It switches on when two environment variables are set in Vercel: `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Use test keys (`rzp_test_…`) to try it; swap in live keys after the cafe's Razorpay account is verified.
+- With no keys, the app falls back to paying with the cafe's own Paytm QR.
 
 ## Kitchen Code Board
 
@@ -70,6 +79,7 @@ A printable A3 poster for the kitchen, at `/kitchen`. It lists every number, wha
 ├── js/data.js        menu, add-ons, plans, custom-plate nutrition
 ├── js/app.js         UI, tray, builder, ordering, planner
 ├── js/sound.js       Web Audio sound kit
+├── api/              Razorpay payment functions (Vercel)
 └── sw.js             offline caching
 ```
 

@@ -1001,3 +1001,24 @@ html[data-theme=dark] .amt-chip em{background:#F5A524;color:#1B1408}
 .utr-opt .o-input{margin-top:8px}
 .pay-done.back{border-color:#7BD389;box-shadow:0 0 0 3px rgba(123,211,137,.35),0 18px 40px -18px rgba(0,0,0,.6);animation:backPulse 1.2s var(--spring) 2}
 @keyframes backPulse{50%{transform:scale(1.02)}}
+/* ---- online payment (Razorpay) ---- */
+.gw-apps{display:flex;justify-content:center;gap:10px;margin:6px 0 2px}
+.gw-apps span{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-weight:800;font-size:17px;color:#fff;background:var(--c);box-shadow:0 10px 20px -10px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.3);animation:fadeUp .5s var(--ease) both}
+.gw-apps span:nth-child(2){animation-delay:.06s}.gw-apps span:nth-child(3){animation-delay:.12s}.gw-apps span:nth-child(4){animation-delay:.18s}
+.gw-pay{min-height:62px;font-size:19px;border-radius:20px}
+#pay .gw-pay{background:linear-gradient(150deg,#E8894E,#B4532A);color:#fff}
+html[data-theme=dark] #pay .gw-pay{background:#F5A524;color:#1B1408}
+.gw-pay.busy{opacity:.8}
+.gw-note{margin:0;font-size:13px;line-height:1.5;color:rgba(255,255,255,.75)}.gw-note b{color:#fff}
+.gw-test{margin:0 auto;padding:5px 12px;border-radius:99px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;background:#F5C451;color:#3a2a00}
+.gw-secure{display:flex;align-items:center;justify-content:center;gap:6px;margin:6px 0 0;font-size:12px;color:rgba(255,255,255,.55)}.gw-secure svg{font-size:14px}
+.gw-wait{display:grid;justify-items:center;gap:16px;margin-top:30vh;color:#fff;font-size:16px}
+.gw-wait i{width:44px;height:44px;border-radius:50%;border:3px solid rgba(255,255,255,.2);border-top-color:#fff;animation:spin .8s linear infinite}
+.paid{margin-top:8vh}
+.paid h2{color:#fff;font-size:26px;margin:4px 0 0}
+.pay-amt.sm{font-size:42px}
+.gw-tick{width:96px;height:96px;margin:0 auto}
+.gw-tick svg{width:100%;height:100%;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.gw-tick circle{stroke:#7BD389;stroke-width:3;stroke-dasharray:151;stroke-dashoffset:151;animation:tickDraw .6s ease forwards}
+.gw-tick path{stroke:#7BD389;stroke-width:4;stroke-dasharray:40;stroke-dashoffset:40;animation:tickDraw .4s .5s ease forwards}
+@keyframes tickDraw{to{stroke-dashoffset:0}}

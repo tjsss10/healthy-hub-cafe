@@ -12,6 +12,9 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   };
+  /* online payment gateway (Razorpay) — switched on only when the cafe's keys are set in Vercel */
+  let GW = { enabled: false };
+  fetch('/api/pay-config', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(c => { if (c && c.enabled) GW = c; }).catch(() => {});
   const waUrl = text => `https://wa.me/${contact.whatsapp}?text=${encodeURIComponent(text)}`;
 
   /* ---------- progressive liquid refraction (Chromium supports SVG backdrop filters) ---------- */
@@ -521,7 +524,7 @@
       ...lines,
       '',
       `Total: *${inr(t.price)}* \u00b7 ${t.items} item${t.items > 1 ? 's' : ''}`,
-      ...(ord.payLater
+      ...(ord.pid ? [ord.pidOk ? `Payment: *PAID ${inr(ord.paidAmt || t.price)} online \u2705 verified*` : `Payment: *ONLINE \u2014 NOT VERIFIED, check Razorpay before cooking*`, `Payment ID: ${ord.pid} \u00b7 Ref ${payRef()}`] : ord.payLater
         ? [`Payment: *NOT PAID \u2014 will pay ${inr(t.price)} at the counter*`, `Ref ${payRef()}`]
         : [`Payment: *PAID ${inr(t.price)} by UPI*`, (ord.utr || '').trim() ? `UPI txn ID: *${ord.utr.trim()}* \u00b7 Ref ${payRef()}` : `Paid at *${new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}* \u00b7 Ref ${payRef()}`, `_Please match ${inr(t.price)} in Paytm before cooking_`]),
       '_Sent from the Healthy Hub menu app_',
@@ -605,7 +608,24 @@
     ];
   }
   function showPay() {
-    const t = trayTotals(), p = $('#pay'); ord.payLater = false;
+    const t = trayTotals(), p = $('#pay'); ord.payLater = false; ord.pid = ''; ord.pidOk = false;
+    if (GW.enabled) {
+      p.innerHTML = `
+      <button class="pay-x" data-pay-close aria-label="Close"><svg><use href="#i-close"/></svg></button>
+      <div class="pay-in gw">
+        <p class="pay-step"><span>1</span>Pay <i></i><span class="off">2</span>Place order</p>
+        <div class="pay-amt">${inr(t.price)}</div>
+        <p class="pay-to">to <b>The Healthy Hub Cafe</b> · ${t.items} item${t.items > 1 ? 's' : ''}</p>
+        <div class="gw-apps"><span style="--c:#1A73E8">G</span><span style="--c:#5F259F">Pe</span><span style="--c:#00B9F1">P</span><span style="--c:#B4532A">₹</span></div>
+        <button class="btn terra block-w gw-pay" id="gwPay" data-sfx="none"><svg><use href="#i-bolt"/></svg>Pay ${inr(t.price)}</button>
+        <p class="gw-note">Google Pay · PhonePe · Paytm · any UPI app · cards<br><b>Just enter your UPI PIN.</b> Your order is confirmed the moment you pay.</p>
+        ${GW.mode === 'test' ? '<p class="gw-test">Test mode · no real money is taken</p>' : ''}
+        <a class="pay-later" id="payLater" href="#" target="_blank" rel="noopener" data-sfx="none">Can’t pay now? Order and pay ${inr(t.price)} at the counter</a>
+        <p class="gw-secure"><svg><use href="#i-check"/></svg>Secured by Razorpay</p>
+      </div>`;
+      saveOrd(); p.classList.add('on'); document.body.classList.add('locked'); SFX.play('open'); SFX.buzz(12);
+      return;
+    }
     p.innerHTML = `
       <button class="pay-x" data-pay-close aria-label="Close"><svg><use href="#i-close"/></svg></button>
       <div class="pay-in">
@@ -650,6 +670,8 @@
     if (e.target.closest('[data-pay-close]')) { closePay(); return; }
     if (e.target.closest('[data-upi-app]')) { payTried = true; try { navigator.clipboard && navigator.clipboard.writeText(String(trayTotals().price)).catch(() => {}); } catch (er) {} toast('Amount ' + inr(trayTotals().price) + ' copied \u2014 paste it in the app', true); SFX.play('select'); setTimeout(() => $('#oUtr') && $('#oUtr').scrollIntoView({ behavior: 'smooth', block: 'center' }), 1200); return; }
     if (e.target.closest('[data-copy-upi]')) { (navigator.clipboard ? navigator.clipboard.writeText(contact.upiId) : Promise.reject()).then(() => toast('UPI ID copied'), () => toast(contact.upiId)); SFX.play('tick'); return; }
+    const gwb = e.target.closest('#gwPay'); if (gwb) { SFX.play('select'); gwCheckout(gwb); return; }
+    if (e.target.closest('#gwSend')) { SFX.play('add'); setTimeout(() => { ord.ref = ''; ord.pid = ''; saveOrd(); }, 400); return; }
     if (e.target.closest('[data-save-qr]')) { saveQr(); return; }
     if (e.target.closest('[data-copy-amt]')) { const v = String(trayTotals().price); (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => toast('Amount copied: \u20b9' + v), () => toast('\u20b9' + v)); SFX.play('tick'); return; }
     const later = e.target.closest('#payLater');
@@ -666,6 +688,55 @@
       setTimeout(() => { toast('WhatsApp opened \u2014 tap Send there'); ord.ref = ''; ord.utr = ''; saveOrd(); }, 400);
     }
   });
+  function loadRzp() {
+    return window.Razorpay ? Promise.resolve() : new Promise((ok, no) => {
+      const s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      s.onload = ok; s.onerror = () => no(new Error('Could not open payment. Check your internet and try again.')); document.head.appendChild(s);
+    });
+  }
+  async function gwCheckout(btn) {
+    const html = btn.innerHTML; btn.disabled = true; btn.classList.add('busy'); btn.textContent = 'Opening payment\u2026';
+    try {
+      await loadRzp();
+      const lines = tray.map(l => l.custom ? { custom: true, qty: l.qty, price: metaOf(l).price } : { n: l.n, qty: l.qty, addons: l.addons || [] });
+      const r = await fetch('/api/pay-order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines, name: ord.name, ref: payRef(), branch: ord.branch }) });
+      const o = await r.json().catch(() => ({})); if (!r.ok) throw new Error(o.error || 'Payment could not start');
+      const rz = new window.Razorpay({
+        key: o.key, order_id: o.orderId, amount: o.amount, currency: 'INR',
+        name: 'The Healthy Hub Cafe', description: 'Order ' + payRef(), image: location.origin + '/assets/brand/logo.png',
+        prefill: { name: ord.name.trim() }, notes: { ref: payRef() }, theme: { color: '#1D4A2D' },
+        handler: resp => gwVerify(resp),
+        modal: { ondismiss: () => toast('Payment cancelled \u2014 nothing was charged', false) },
+      });
+      rz.on('payment.failed', e => toast((e && e.error && e.error.description) || 'Payment failed \u2014 try again', false));
+      rz.open();
+    } catch (e) { toast(e.message, false); SFX.play('remove'); }
+    finally { btn.disabled = false; btn.classList.remove('busy'); btn.innerHTML = html; }
+  }
+  async function gwVerify(resp) {
+    const p = $('#pay');
+    p.innerHTML = `<div class="pay-in gw"><div class="gw-wait"><i></i><b>Confirming your payment\u2026</b></div></div>`;
+    let v = {};
+    try {
+      const r = await fetch('/api/pay-verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: resp.razorpay_order_id, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature }) });
+      v = await r.json().catch(() => ({}));
+    } catch (e) {}
+    ord.pid = resp.razorpay_payment_id; ord.pidOk = !!v.ok; ord.paidAmt = v.amount || trayTotals().price; saveOrd();
+    const ok = !!v.ok, msg = orderMessage();
+    logToday(tray.map(l => ({ ...metaOf(l), qty: l.qty, linePrice: cfgPrice(l) })));
+    p.innerHTML = `
+      <button class="pay-x" data-pay-close aria-label="Close"><svg><use href="#i-close"/></svg></button>
+      <div class="pay-in gw paid">
+        <div class="gw-tick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg></div>
+        <h2>${ok ? 'Payment successful' : 'Payment received'}</h2>
+        <div class="pay-amt sm">${inr(ord.paidAmt)}</div>
+        <p class="pay-to">Payment ID <b>${esc(ord.pid)}</b>${ok ? '' : '<br>We couldn\u2019t confirm it automatically \u2014 show this screen at the counter.'}</p>
+        <a class="btn wa block-w" id="gwSend" href="${waUrl(msg)}" target="_blank" rel="noopener" data-sfx="none"><svg><use href="#i-wa"/></svg>Send order to kitchen</a>
+        <p class="gw-note">WhatsApp opens with your paid order ready \u2014 just tap Send.</p>
+      </div>`;
+    SFX.play('add'); SFX.buzz([15, 40, 25]);
+    setTimeout(() => { if ($('#gwSend')) location.href = waUrl(msg); }, 1600);
+  }
   function saveQr() {
     const svg = $('#pay .qr-svg'); if (!svg) return;
     const logo = new Image(); logo.src = 'assets/brand/logo.png';
