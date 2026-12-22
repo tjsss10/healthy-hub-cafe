@@ -66,8 +66,8 @@
   const root = document.documentElement, metaTheme = $('meta[name=theme-color]');
   const setTheme = (th, anim) => {
     if (anim) { root.classList.add('theme-anim'); setTimeout(() => root.classList.remove('theme-anim'), 600); }
-    root.dataset.theme = th; metaTheme.content = th === 'dark' ? '#0E0E0E' : '#F3EFE6';
-    try { localStorage.setItem('hh-theme-v4', th); } catch (e) {}
+    root.dataset.theme = th; metaTheme.content = th === 'dark' ? '#0D1611' : '#F3EFE6';
+    try { localStorage.setItem('hh-theme-v5', th); } catch (e) {}
   };
   setTheme(root.dataset.theme || 'light');
   $('#themeToggle').addEventListener('click', () => { setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark', true); SFX.play('toggle'); });
@@ -215,20 +215,23 @@
   }
   function mealCard(m, extra = '', why = '') {
     const tag = m.n === 6 ? 'Chef\u2019s pick' : (m.tags || [])[0];
-    const body = m.kcal != null
-      ? `<p class="b-meta"><b>${m.kcal}</b> kcal<i>|</i><b>${inr(m.price)}</b></p>
-         ${why ? `<p class="why"><svg><use href="#i-bolt"/></svg>${why}</p>` : ''}
-         <div class="b-mac"><div><span>Protein</span><b>${m.p}g</b></div><div><span>Carbs</span><b>${m.c}g</b></div><div><span>Fat</span><b>${m.f}g</b></div></div>`
-      : `<p class="b-meta"><b>${inr(m.price)}</b></p><p class="b-desc">${m.desc}</p>`;
+    const mac = m.kcal != null
+      ? `<div class="m-mac"><b>${m.kcal}<small>kcal</small></b><span><i>${m.p}g</i>P</span><span><i>${m.c}g</i>C</span><span><i>${m.f}g</i>F</span></div>`
+      : `<div class="m-mac drink"><span>${m.desc}</span></div>`;
     return `
-      <button class="meal bm2 reveal" data-n="${m.n}" data-sfx="open" aria-label="No. ${m.n}, ${m.dish}, ${inr(m.price)}">
-        <div class="b-img"><img src="${m.img}" alt="${m.dish}" loading="lazy"><span class="b-no">${pad(m.n)}</span></div>
-        <div class="b-body">
-          <div class="b-top"><h3>${m.code}</h3>${vegDot(m)}</div>
-          ${body}
+      <button class="meal mc2 reveal ${extra ? 'wide' : ''}" data-n="${m.n}" data-sfx="open" aria-label="No. ${m.n}, ${m.dish}, ${inr(m.price)}">
+        <div class="m-tile">
+          <span class="m-no">No. <b>${pad(m.n)}</b></span><span class="m-price">${inr(m.price)}</span>
+          <div class="m-plate"><img src="${m.img}" alt="${m.dish}" loading="lazy"></div>
+          ${tag ? `<span class="m-tag ${tag === 'Best value' || m.n === 6 ? 'hot' : ''}">${tag}</span>` : ''}
+          ${extra}
         </div>
-        ${extra}
-        <span class="b-add" data-quick="${m.n}" data-sfx="none" role="button" aria-label="Add ${m.dish} to tray"><svg><use href="#i-plus"/></svg></span>
+        <div class="m-info">
+          <div class="m-name"><h3>${m.code}</h3>${vegDot(m)}</div>
+          ${m.kcal != null ? `<p class="m-sub">${m.sub}</p>` : ''}
+          ${why ? `<p class="why"><svg><use href="#i-bolt"/></svg>${why}</p>` : ''}
+          <div class="m-foot">${mac}<span class="m-add" data-quick="${m.n}" data-sfx="none" role="button" aria-label="Add ${m.dish} to tray"><svg><use href="#i-plus"/></svg></span></div>
+        </div>
       </button>`;
   }
 
@@ -570,7 +573,6 @@
   /* ---------- pay-first UPI screen ---------- */
   function qrSvg(text) {
     const q = qrcode(0, 'H'); q.addData(text); q.make();
-    const DK = root.dataset.theme === 'dark', QI = DK ? '#1A1916' : '#1D4A2D', QA = DK ? '#E0900F' : '#B4532A';
     const n = q.getModuleCount(), hole = Math.ceil(n * 0.22) | 1, h0 = (n - hole) / 2;
     const finder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
     let dots = '';
@@ -579,13 +581,13 @@
       if (r >= h0 - .5 && r < h0 + hole && c >= h0 - .5 && c < h0 + hole) continue;
       dots += `<rect x="${c + .04}" y="${r + .04}" width=".92" height=".92" rx=".3"/>`;
     }
-    const eye = (x, y) => `<rect x="${x + .5}" y="${y + .5}" width="6" height="6" rx="2" fill="none" stroke="${QI}" stroke-width="1"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" rx="1" fill="${QA}"/>`;
+    const eye = (x, y) => `<rect x="${x + .5}" y="${y + .5}" width="6" height="6" rx="2" fill="none" stroke="#1D4A2D" stroke-width="1"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" rx="1" fill="#B4532A"/>`;
     const cx = n / 2, lr = hole / 2;
     return `<svg class="qr-svg" viewBox="-2 -2 ${n + 4} ${n + 4}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="UPI payment QR">
-      <defs><linearGradient id="qrg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${DK ? '#2A2826' : '#2E6B3B'}"/><stop offset="1" stop-color="${DK ? '#121110' : '#14361F'}"/></linearGradient></defs>
+      <defs><linearGradient id="qrg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2E6B3B"/><stop offset="1" stop-color="#14361F"/></linearGradient></defs>
       <rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" rx="3" fill="#FBF8F1"/>
       <g fill="url(#qrg)">${dots}</g>${eye(0, 0)}${eye(n - 7, 0)}${eye(0, n - 7)}
-      <circle cx="${cx}" cy="${cx}" r="${lr}" fill="#FBF8F1"/><circle cx="${cx}" cy="${cx}" r="${lr - .6}" fill="#F4EEE2" stroke="${QI}" stroke-width=".25"/>
+      <circle cx="${cx}" cy="${cx}" r="${lr}" fill="#FBF8F1"/><circle cx="${cx}" cy="${cx}" r="${lr - .6}" fill="#F4EEE2" stroke="#1D4A2D" stroke-width=".25"/>
       <image href="assets/brand/logo.png" x="${cx - lr + .9}" y="${cx - lr + .9}" width="${(lr - .9) * 2}" height="${(lr - .9) * 2}"/></svg>`;
   }
   function showPay() {
@@ -637,9 +639,9 @@
       const src = svg.outerHTML.replace(/<image[^>]*\/?>(<\/image>)?/, '');
       const im = new Image();
       im.onload = () => {
-        g.fillStyle = '#1A1916'; g.textAlign = 'center'; g.font = '700 54px Georgia, serif';
+        g.fillStyle = '#1D4A2D'; g.textAlign = 'center'; g.font = '700 54px Georgia, serif';
         g.fillText(contact.upiName, S / 2, 120);
-        g.font = '700 84px Georgia, serif'; g.fillStyle = '#E0900F'; g.fillText(inr(trayTotals().price), S / 2, 225);
+        g.font = '700 84px Georgia, serif'; g.fillStyle = '#B4532A'; g.fillText(inr(trayTotals().price), S / 2, 225);
         const q = 860, x = (S - q) / 2, y = 280; g.drawImage(im, x, y, q, q);
         const lw = q * 0.15; g.drawImage(logo, S / 2 - lw / 2, y + q / 2 - lw / 2, lw, lw);
         g.fillStyle = '#3B4A3E'; g.font = '600 34px system-ui, sans-serif'; g.fillText('UPI ID: ' + contact.upiId, S / 2, y + q + 70);
@@ -1019,7 +1021,7 @@
     el.innerHTML = `
       <h3>${p.name}</h3><p class="sub">Saved on this phone only · the cafe's records are final.</p>
       <div class="trk">
-        <div class="trk-ring"><svg viewBox="0 0 118 118"><defs><linearGradient id="trkGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFC15A"/><stop offset="1" stop-color="#E0900F"/></linearGradient></defs>
+        <div class="trk-ring"><svg viewBox="0 0 118 118"><defs><linearGradient id="trkGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E9C3D"/><stop offset="1" stop-color="#1D4A2D"/></linearGradient></defs>
           <circle class="bg" cx="59" cy="59" r="50"/><circle class="fg" cx="59" cy="59" r="50" stroke-dasharray="${C}" stroke-dashoffset="${C}"/></svg>
           <div><b id="trkLeft">${left}</b><small>meals left</small></div></div>
         <div class="trk-info">
