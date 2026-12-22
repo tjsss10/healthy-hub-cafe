@@ -12,6 +12,8 @@
   <img alt="PWA" src="https://img.shields.io/badge/PWA-installable-0F1F15?style=for-the-badge">
 </p>
 
+<p align="center"><a href="https://healthy-hub-cafe.vercel.app"><img alt="Open the live app" src="https://img.shields.io/badge/%E2%96%B6%20Open%20the%20live%20app-healthy--hub--cafe.vercel.app-1D4A2D?style=for-the-badge"></a></p>
+
 <p align="center"><img src="docs/banner.jpg" alt="The Healthy Hub Cafe app" width="100%"></p>
 
 ---
@@ -26,7 +28,7 @@ A phone app that opens from a QR code on the table. No install, no login.
 
 - **Every dish has a number.** The customer says "Number 14" at the counter, and the chef matches it against a printed **Kitchen Code Board**. Orders are fast and nothing gets lost in translation.
 - **Build your own plate.** Choose a protein, portion, cooking style, carbs and sides. Calories, protein, carbs and fat update live, calculated from **raw ingredient weights**, which is how the kitchen weighs food.
-- **Order ahead from the gym floor.** Pick "ready in 20 min", tap send, and the order reaches the kitchen on WhatsApp with your name, branch and pickup time. The plate is ready when the workout ends.
+- **Order ahead from the gym floor.** Pick "ready in 20 min", pay by UPI, and the order reaches the kitchen on WhatsApp with your name, branch, pickup time and payment reference. The plate is ready when the workout ends.
 
 <p align="center"><img src="docs/screens.jpg" alt="App screens" width="100%"></p>
 
@@ -37,12 +39,13 @@ A phone app that opens from a QR code on the table. No install, no login.
 | **Numbered menu** | 25 dishes with prices, photos and macros, plus add-on codes A1–A10 (for example "14 with A1") |
 | **Build your own plate** | Chicken, paneer, soya or tofu · 7 cooking styles · rice by uncooked weight, dosa or bread · sides · special requests |
 | **Raw-weight macros** | USDA FoodData Central and IFCT 2017 reference values, plus the cafe's 3 g of oil per dish |
-| **Order ahead** | Name, branch, pickup, dine-in or delivery, and a "ready in" time, sent to the kitchen as a formatted WhatsApp message |
+| **Order ahead** | Name, branch, pickup, dine-in or home delivery (address, landmark, map pin), and a "ready in" time, sent to the kitchen as a formatted WhatsApp message |
+| **Daily budget** | Works out each customer's calories, protein, carbs, fat and food money for the day, and shows how much each plate uses |
 | **Pay first (UPI)** | A themed UPI QR with the exact amount, one-tap pay in GPay/PhonePe/Paytm, then the order is placed with the UPI transaction ID for the cafe to check |
 | **Counter screen** | Shows the order number in huge type for the chef, and keeps the phone screen awake |
 | **Plate planner** | Ranks plates for building muscle, losing fat or staying fit, by diet and budget, plus protein per ₹100 |
 | **Monthly pass** | Veg and non-veg meal passes, with a meal tracker kept on the customer's phone |
-| **Design** | Liquid-glass UI with dark and light themes, spring animations, sounds generated in the browser and haptics |
+| **Design** | Clean cream and forest-green UI with an optional dark mode, round-plate menu cards, spring animations, sounds generated in the browser and haptics |
 | **PWA** | Can be installed from the browser and works offline through a service worker |
 
 ## Kitchen Code Board
@@ -56,14 +59,14 @@ A printable A3 poster for the kitchen, at `/kitchen`. It lists every number, wha
 - Plain **HTML, CSS and JavaScript**, with no framework and no build step. It loads fast on gym Wi-Fi.
 - Menu data lives in [`js/data.js`](js/data.js), so the cafe can change prices or dishes in one file.
 - UI sounds are generated with the **Web Audio API**, so there are no audio files to download.
-- The liquid-glass look uses `backdrop-filter`, plus an SVG displacement filter for refraction in Chromium browsers.
+- Typeface: **DM Sans**. Colours follow the cafe's own green and terracotta branding, matching the printed menu and table QR cards.
 - Dish photos are the cafe's own, sharpened with **Real-ESRGAN**.
 - Deployed on **Vercel**.
 
 ```
 ├── index.html        app shell
 ├── kitchen.html      printable Kitchen Code Board
-├── css/styles.css    liquid-glass design system, dark and light
+├── css/styles.css    design system, light (default) and dark
 ├── js/data.js        menu, add-ons, plans, custom-plate nutrition
 ├── js/app.js         UI, tray, builder, ordering, planner
 ├── js/sound.js       Web Audio sound kit

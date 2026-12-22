@@ -4,10 +4,19 @@
   "description": "High-protein, macro-counted meals at your gym. Say the number, we'll do the rest.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F4EEE2",
-  "theme_color": "#F4EEE2",
+  "background_color": "#F3EFE6",
+  "theme_color": "#1D4A2D",
   "icons": [
-    { "src": "assets/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "assets/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "assets/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }
