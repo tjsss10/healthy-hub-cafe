@@ -590,6 +590,19 @@
       <circle cx="${cx}" cy="${cx}" r="${lr}" fill="#FBF8F1"/><circle cx="${cx}" cy="${cx}" r="${lr - .6}" fill="#F4EEE2" stroke="#1D4A2D" stroke-width=".25"/>
       <image href="assets/brand/logo.png" x="${cx - lr + .9}" y="${cx - lr + .9}" width="${(lr - .9) * 2}" height="${(lr - .9) * 2}"/></svg>`;
   }
+  /* open a specific UPI app with the amount filled in */
+  const UA = navigator.userAgent, isAndroid = /Android/i.test(UA), isIOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function upiApps(link) {
+    const q = link.split('?')[1];
+    const app = (name, mark, c, pkg, ios) => ({ name, mark, c,
+      href: isAndroid ? `intent://pay?${q}#Intent;scheme=upi;package=${pkg};S.browser_fallback_url=${encodeURIComponent(link)};end` : isIOS ? `${ios}?${q}` : link });
+    return [
+      app('Google Pay', 'G', '#1A73E8', 'com.google.android.apps.nbu.paisa.user', 'gpay://upi/pay'),
+      app('PhonePe', 'Pe', '#5F259F', 'com.phonepe.app', 'phonepe://pay'),
+      app('Paytm', 'P', '#00B9F1', 'net.one97.paytm', 'paytmmp://pay'),
+      { name: 'Other UPI', mark: '₹', c: '#B4532A', href: link },
+    ];
+  }
   function showPay() {
     const t = trayTotals(), link = upiLink(t.price), p = $('#pay');
     p.innerHTML = `
@@ -601,7 +614,8 @@
         <div class="qr-card"><div class="qr-wrap">${qrSvg(link)}<i class="qr-scan"></i></div>
           <div class="qr-id"><span>UPI ID</span><b>${contact.upiId}</b><button data-copy-upi aria-label="Copy UPI ID"><svg><use href="#i-copy"/></svg></button></div>
           <p class="qr-apps">Scan with GPay · PhonePe · Paytm · any UPI app</p></div>
-        <a class="btn terra block-w" id="payApp" href="${link}" data-sfx="none"><svg><use href="#i-bolt"/></svg>Pay ${inr(t.price)} in my UPI app</a>
+        <p class="pay-with">Pay ${inr(t.price)} with</p>
+        <div class="upi-apps">${upiApps(link).map(a => `<a class="upi-app" data-upi-app href="${a.href}" style="--c:${a.c}" data-sfx="none"><i>${a.mark}</i><span>${a.name}</span></a>`).join('')}</div>
         <button class="btn ghost block-w" data-save-qr data-sfx="none"><svg><use href="#i-down"/></svg>Save QR · pay from gallery</button>
         <div class="pay-done">
           <label for="oUtr">After paying, enter the UPI transaction ID</label>
@@ -619,7 +633,7 @@
   $('#pay').addEventListener('input', e => { if (e.target.id === 'oUtr') { ord.utr = e.target.value; e.target.classList.remove('bad'); saveOrd(); updateUtr(); } });
   $('#pay').addEventListener('click', e => {
     if (e.target.closest('[data-pay-close]')) { closePay(); return; }
-    if (e.target.closest('#payApp')) { SFX.play('select'); setTimeout(() => $('#oUtr') && $('#oUtr').scrollIntoView({ behavior: 'smooth', block: 'center' }), 1200); return; }
+    if (e.target.closest('[data-upi-app]')) { SFX.play('select'); setTimeout(() => $('#oUtr') && $('#oUtr').scrollIntoView({ behavior: 'smooth', block: 'center' }), 1200); return; }
     if (e.target.closest('[data-copy-upi]')) { (navigator.clipboard ? navigator.clipboard.writeText(contact.upiId) : Promise.reject()).then(() => toast('UPI ID copied'), () => toast(contact.upiId)); SFX.play('tick'); return; }
     if (e.target.closest('[data-save-qr]')) { saveQr(); return; }
     const send = e.target.closest('#waOrder');
