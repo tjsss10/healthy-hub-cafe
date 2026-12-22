@@ -66,10 +66,10 @@
   const root = document.documentElement, metaTheme = $('meta[name=theme-color]');
   const setTheme = (th, anim) => {
     if (anim) { root.classList.add('theme-anim'); setTimeout(() => root.classList.remove('theme-anim'), 600); }
-    root.dataset.theme = th; metaTheme.content = th === 'dark' ? '#0E0E0E' : '#F4F1EB';
-    try { localStorage.setItem('hh-theme-v3', th); } catch (e) {}
+    root.dataset.theme = th; metaTheme.content = th === 'dark' ? '#0E0E0E' : '#F3EFE6';
+    try { localStorage.setItem('hh-theme-v4', th); } catch (e) {}
   };
-  setTheme(root.dataset.theme || 'dark');
+  setTheme(root.dataset.theme || 'light');
   $('#themeToggle').addEventListener('click', () => { setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark', true); SFX.play('toggle'); });
   $('#themeToggle').dataset.sfx = 'none';
 
@@ -570,6 +570,7 @@
   /* ---------- pay-first UPI screen ---------- */
   function qrSvg(text) {
     const q = qrcode(0, 'H'); q.addData(text); q.make();
+    const DK = root.dataset.theme === 'dark', QI = DK ? '#1A1916' : '#1D4A2D', QA = DK ? '#E0900F' : '#B4532A';
     const n = q.getModuleCount(), hole = Math.ceil(n * 0.22) | 1, h0 = (n - hole) / 2;
     const finder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
     let dots = '';
@@ -578,13 +579,13 @@
       if (r >= h0 - .5 && r < h0 + hole && c >= h0 - .5 && c < h0 + hole) continue;
       dots += `<rect x="${c + .04}" y="${r + .04}" width=".92" height=".92" rx=".3"/>`;
     }
-    const eye = (x, y) => `<rect x="${x + .5}" y="${y + .5}" width="6" height="6" rx="2" fill="none" stroke="#1A1916" stroke-width="1"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" rx="1" fill="#E0900F"/>`;
+    const eye = (x, y) => `<rect x="${x + .5}" y="${y + .5}" width="6" height="6" rx="2" fill="none" stroke="${QI}" stroke-width="1"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" rx="1" fill="${QA}"/>`;
     const cx = n / 2, lr = hole / 2;
     return `<svg class="qr-svg" viewBox="-2 -2 ${n + 4} ${n + 4}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="UPI payment QR">
-      <defs><linearGradient id="qrg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2A2826"/><stop offset="1" stop-color="#121110"/></linearGradient></defs>
+      <defs><linearGradient id="qrg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${DK ? '#2A2826' : '#2E6B3B'}"/><stop offset="1" stop-color="${DK ? '#121110' : '#14361F'}"/></linearGradient></defs>
       <rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" rx="3" fill="#FBF8F1"/>
       <g fill="url(#qrg)">${dots}</g>${eye(0, 0)}${eye(n - 7, 0)}${eye(0, n - 7)}
-      <circle cx="${cx}" cy="${cx}" r="${lr}" fill="#FBF8F1"/><circle cx="${cx}" cy="${cx}" r="${lr - .6}" fill="#F4EEE2" stroke="#1A1916" stroke-width=".25"/>
+      <circle cx="${cx}" cy="${cx}" r="${lr}" fill="#FBF8F1"/><circle cx="${cx}" cy="${cx}" r="${lr - .6}" fill="#F4EEE2" stroke="${QI}" stroke-width=".25"/>
       <image href="assets/brand/logo.png" x="${cx - lr + .9}" y="${cx - lr + .9}" width="${(lr - .9) * 2}" height="${(lr - .9) * 2}"/></svg>`;
   }
   function showPay() {

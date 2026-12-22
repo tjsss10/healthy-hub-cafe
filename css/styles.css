@@ -824,18 +824,19 @@ html[data-theme=dark] .o-upi{background:rgba(255,255,255,.05);border-color:rgba(
    Dark is the default; light is a warm-paper twin.
    ========================================================== */
 :root,html[data-theme=light]{
-  --sans:'Outfit',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-  --serif:'Outfit',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-  --display:'Instrument Serif',Georgia,serif;
-  --cream:#F4F1EB; --cream-2:#E9E4DA; --paper:#FFFFFF;
-  --green:#1A1916; --green-2:#3A3732; --leaf:#D98A0B; --mint:rgba(224,144,15,.14);
-  --terra:#E0900F; --terra-2:#F2A632; --gold:#C98F2C;
-  --ink:#1A1916; --ink-2:#4A463F; --muted:#7A746B;
-  --deep:#E0900F; --deep-2:#F2A632;
-  --bg:#F4F1EB; --surface:#FFFFFF; --surface-2:#F0ECE4; --line:rgba(26,25,22,.08);
-  --amber:#E8961A; --on-amber:#1B1408; --plate-bg:#2A2826;
+  --sans:'DM Sans',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  --serif:'DM Sans',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  --display:'DM Sans',system-ui,sans-serif;
+  --cream:#F3EFE6; --cream-2:#E9E3D6; --paper:#FBF9F4;
+  --green:#1D4A2D; --green-2:#2E6B3B; --leaf:#6E9C3D; --mint:rgba(29,74,45,.08);
+  --terra:#B4532A; --terra-2:#D9773F; --gold:#C8A15A;
+  --ink:#18261C; --ink-2:#3B4A3E; --muted:#7A8173;
+  --deep:#1D4A2D; --deep-2:#2E6B3B;
+  --bg:#F3EFE6; --surface:#FBF9F4; --surface-2:#EEE9DE; --line:rgba(29,74,45,.12);
+  --amber:#1D4A2D; --on-amber:#F3EFE6; --plate-bg:#1D4A2D;
   color-scheme:light;
 }
+html[data-theme=dark]{--sans:'Outfit',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;--serif:'Outfit',system-ui,sans-serif;--display:'Instrument Serif',Georgia,serif}
 html[data-theme=dark]{
   --cream:#0E0E0E; --cream-2:#1A1A1A; --paper:#161616;
   --green:#F2EEE6; --green-2:#DAD5CC; --leaf:#F5A524; --mint:rgba(245,165,36,.14);
@@ -969,3 +970,37 @@ html[data-theme] .cooked-pills svg{color:var(--amber)}
 .qr-id button{color:#1A1916 !important;background:#fff !important}
 .qr-id b{color:#1A1916 !important}
 #pay .o-input{background:#F7F4EE !important;color:#1A1916 !important;border:0 !important}
+
+/* ---- light = cream & forest (brand) ---- */
+html[data-theme=light] em{font-style:normal;color:var(--terra);font-weight:inherit}
+html[data-theme=light] .hero h1 em,html[data-theme=light] .page-head h1 em{font-size:1em;color:var(--terra)}
+html[data-theme=light] .hero h1,html[data-theme=light] .page-head h1{font-weight:800;letter-spacing:-.04em;color:var(--green)}
+html[data-theme=light] .eyebrow{color:var(--leaf)}
+html[data-theme=light] .brand i{font-style:normal;font-weight:600;font-size:14px;color:var(--terra)}
+html[data-theme=light] .chips{background:var(--green);border:0;box-shadow:0 12px 24px -16px rgba(20,50,30,.6)}
+html[data-theme=light] .chip{color:rgba(243,239,230,.75)}
+html[data-theme=light] .chip.on{color:var(--green)}
+html[data-theme=light] .chip-pill{background:#F3EFE6;box-shadow:0 4px 12px -4px rgba(0,0,0,.3)}
+html[data-theme=light] .tray-total{background:var(--terra);color:#fff}
+html[data-theme=light] .bm2 .b-img{background:radial-gradient(circle at 50% 45%,#2E6B3B,#1D4A2D 72%)}
+html[data-theme=light] .bm2 .b-no{background:#F3EFE6;color:var(--green)}
+html[data-theme=light] .bm2 .b-tag.hot{background:var(--terra);border-color:var(--terra);color:#fff}
+html[data-theme=light] .bm2 .b-meta b:last-child{color:var(--terra)}
+html[data-theme=light] .d-hero{background:radial-gradient(60% 70% at 50% 45%,#2E6B3B,#173B24 78%) !important}
+html[data-theme=light] .d-hero .num-badge{background:#F3EFE6 !important;color:var(--green) !important}
+html[data-theme=light] .d-price{color:var(--terra)}
+html[data-theme=light] .plate li svg{color:var(--leaf)}
+html[data-theme=light] .opts.multi .opt.on{background:var(--terra);border-color:var(--terra);color:#fff}
+html[data-theme=light] .ap.on{background:rgba(180,83,42,.08);border-color:var(--terra)}
+html[data-theme=light] .ap.on .tick{background:var(--terra);border-color:var(--terra);color:#fff}
+html[data-theme=light] .btn.terra,html[data-theme=light] .add-mini,html[data-theme=light] .steps span,html[data-theme=light] .addon .code{background:var(--terra);color:#fff;box-shadow:0 12px 24px -14px rgba(180,83,42,.7)}
+html[data-theme=light] .btn.primary,html[data-theme=light] .tray-fab,html[data-theme=light] .tab-pill{box-shadow:0 12px 24px -14px rgba(20,50,30,.7)}
+html[data-theme=light] #pay,html[data-theme=light] #counter{background:radial-gradient(120% 70% at 50% 0%,#2E6B3B 0%,#173A24 55%,#0F2818 100%) !important}
+html[data-theme=light] #pay::before,html[data-theme=light] #counter::before{background:conic-gradient(from 0deg,transparent,rgba(200,230,160,.12),transparent 30%)}
+html[data-theme=light] .pay-step span{background:#D9773F;color:#fff}
+html[data-theme=light] #pay .btn.terra{background:linear-gradient(150deg,#D9773F,#B4532A);color:#fff}
+html[data-theme=light] .c-big{color:#fff}
+html[data-theme=light] .qr-scan{background:linear-gradient(90deg,transparent,rgba(217,119,63,.85),transparent);box-shadow:0 0 16px 2px rgba(217,119,63,.45)}
+html[data-theme=light] .ticker-txt em{color:var(--terra)}
+html[data-theme=light] .cooked-pills svg{color:var(--leaf)}
+html[data-theme=light] .splash-tag{color:var(--green)}
