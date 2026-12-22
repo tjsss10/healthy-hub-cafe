@@ -521,9 +521,9 @@
       ...lines,
       '',
       `Total: *${inr(t.price)}* \u00b7 ${t.items} item${t.items > 1 ? 's' : ''}`,
-      `Payment: *PAID ${inr(t.price)} by UPI*`,
-      `UPI txn ID: *${(ord.utr || '').trim()}* \u00b7 Ref ${payRef()}`,
-      '_Please check it in Paytm before cooking_',
+      ...(ord.payLater
+        ? [`Payment: *NOT PAID \u2014 will pay ${inr(t.price)} at the counter*`, `Ref ${payRef()}`]
+        : [`Payment: *PAID ${inr(t.price)} by UPI*`, `UPI txn ID: *${(ord.utr || '').trim()}* \u00b7 Ref ${payRef()}`, '_Please check it in Paytm before cooking_']),
       '_Sent from the Healthy Hub menu app_',
     ].join('\n');
   }
@@ -590,38 +590,41 @@
       <circle cx="${cx}" cy="${cx}" r="${lr}" fill="#FBF8F1"/><circle cx="${cx}" cy="${cx}" r="${lr - .6}" fill="#F4EEE2" stroke="#1D4A2D" stroke-width=".25"/>
       <image href="assets/brand/logo.png" x="${cx - lr + .9}" y="${cx - lr + .9}" width="${(lr - .9) * 2}" height="${(lr - .9) * 2}"/></svg>`;
   }
-  /* open a specific UPI app with the amount filled in */
+  /* open a UPI app (no pre-filled payment: apps block those unless they come from a payment gateway) */
   const UA = navigator.userAgent, isAndroid = /Android/i.test(UA), isIOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  function upiApps(link) {
-    const q = link.split('?')[1];
+  function upiApps() {
     const app = (name, mark, c, pkg, ios) => ({ name, mark, c,
-      href: isAndroid ? `intent://pay?${q}#Intent;scheme=upi;package=${pkg};S.browser_fallback_url=${encodeURIComponent(link)};end` : isIOS ? `${ios}?${q}` : link });
+      href: isAndroid ? `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${pkg};S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/apps/details?id=' + pkg)};end` : isIOS ? ios : '#' });
     return [
-      app('Google Pay', 'G', '#1A73E8', 'com.google.android.apps.nbu.paisa.user', 'gpay://upi/pay'),
-      app('PhonePe', 'Pe', '#5F259F', 'com.phonepe.app', 'phonepe://pay'),
-      app('Paytm', 'P', '#00B9F1', 'net.one97.paytm', 'paytmmp://pay'),
-      { name: 'Other UPI', mark: '₹', c: '#B4532A', href: link },
+      app('Google Pay', 'G', '#1A73E8', 'com.google.android.apps.nbu.paisa.user', 'gpay://'),
+      app('PhonePe', 'Pe', '#5F259F', 'com.phonepe.app', 'phonepe://'),
+      app('Paytm', 'P', '#00B9F1', 'net.one97.paytm', 'paytmmp://'),
     ];
   }
   function showPay() {
-    const t = trayTotals(), link = upiLink(t.price), p = $('#pay');
+    const t = trayTotals(), p = $('#pay'); ord.payLater = false;
     p.innerHTML = `
       <button class="pay-x" data-pay-close aria-label="Close"><svg><use href="#i-close"/></svg></button>
       <div class="pay-in">
         <p class="pay-step"><span>1</span>Pay <i></i><span class="off">2</span>Place order</p>
         <div class="pay-amt">${inr(t.price)}</div>
         <p class="pay-to">to <b>${esc(contact.upiName)}</b> · ${t.items} item${t.items > 1 ? 's' : ''}</p>
-        <div class="qr-card"><div class="qr-wrap">${qrSvg(link)}<i class="qr-scan"></i></div>
+        <div class="qr-card"><div class="qr-wrap">${qrSvg(contact.upiQr)}<i class="qr-scan"></i></div>
           <div class="qr-id"><span>UPI ID</span><b>${contact.upiId}</b><button data-copy-upi aria-label="Copy UPI ID"><svg><use href="#i-copy"/></svg></button></div>
-          <p class="qr-apps">Scan with GPay · PhonePe · Paytm · any UPI app</p></div>
-        <p class="pay-with">Pay ${inr(t.price)} with</p>
-        <div class="upi-apps">${upiApps(link).map(a => `<a class="upi-app" data-upi-app href="${a.href}" style="--c:${a.c}" data-sfx="none"><i>${a.mark}</i><span>${a.name}</span></a>`).join('')}</div>
-        <button class="btn ghost block-w" data-save-qr data-sfx="none"><svg><use href="#i-down"/></svg>Save QR · pay from gallery</button>
+          <p class="qr-apps">The cafe’s own Paytm QR · works with any UPI app</p></div>
+        <ol class="pay-how">
+          <li><b>Save this QR</b> (or take a screenshot)<button class="btn ghost" data-save-qr data-sfx="none"><svg><use href="#i-down"/></svg>Save QR</button></li>
+          <li><b>Open your UPI app</b> → Scan → choose the QR from your gallery
+            ${isAndroid || isIOS ? `<div class="upi-apps">${upiApps().map(a => `<a class="upi-app" data-upi-app href="${a.href}" style="--c:${a.c}" data-sfx="none"><i>${a.mark}</i><span>${a.name}</span></a>`).join('')}</div>` : ''}</li>
+          <li><b>Enter ${inr(t.price)}</b> and pay <button class="btn ghost" data-copy-amt data-sfx="none"><svg><use href="#i-copy"/></svg>Copy ${t.price}</button></li>
+          <li>Come back here and enter the transaction ID</li>
+        </ol>
         <div class="pay-done">
           <label for="oUtr">After paying, enter the UPI transaction ID</label>
           <input class="o-input" id="oUtr" inputmode="numeric" autocomplete="off" placeholder="12-digit UTR / UPI ref (last 4 is fine)" value="${esc(ord.utr || '')}">
           <a class="btn wa block-w" id="waOrder" href="#" target="_blank" rel="noopener" data-sfx="none" aria-disabled="true"><svg><use href="#i-wa"/></svg>I've paid · place order</a>
-          <p class="pay-fine">Order ref <b>${payRef()}</b>. The cafe checks the payment in Paytm, then starts cooking. Wrong amount or problem? Message the cafe on WhatsApp.</p>
+          <p class="pay-fine">Order ref <b>${payRef()}</b>. The cafe checks the payment in Paytm, then starts cooking.</p>
+          <a class="pay-later" id="payLater" href="#" target="_blank" rel="noopener" data-sfx="none">Can’t pay now? Order and pay ${inr(t.price)} at the counter</a>
         </div>
       </div>`;
     saveOrd(); updateUtr();
@@ -636,10 +639,18 @@
     if (e.target.closest('[data-upi-app]')) { SFX.play('select'); setTimeout(() => $('#oUtr') && $('#oUtr').scrollIntoView({ behavior: 'smooth', block: 'center' }), 1200); return; }
     if (e.target.closest('[data-copy-upi]')) { (navigator.clipboard ? navigator.clipboard.writeText(contact.upiId) : Promise.reject()).then(() => toast('UPI ID copied'), () => toast(contact.upiId)); SFX.play('tick'); return; }
     if (e.target.closest('[data-save-qr]')) { saveQr(); return; }
+    if (e.target.closest('[data-copy-amt]')) { const v = String(trayTotals().price); (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => toast('Amount copied: \u20b9' + v), () => toast('\u20b9' + v)); SFX.play('tick'); return; }
+    const later = e.target.closest('#payLater');
+    if (later) {
+      ord.payLater = true; later.href = waUrl(orderMessage()); SFX.play('add');
+      logToday(tray.map(l => ({ ...metaOf(l), qty: l.qty, linePrice: cfgPrice(l) })));
+      setTimeout(() => { toast('WhatsApp opened \u2014 tap Send, then pay at the counter'); ord.ref = ''; ord.payLater = false; saveOrd(); }, 400);
+      return;
+    }
     const send = e.target.closest('#waOrder');
     if (send) {
       if (!utrOk()) { e.preventDefault(); const u = $('#oUtr'); u.classList.add('bad'); u.focus(); SFX.play('remove'); SFX.buzz([20, 40, 20]); toast('Pay first, then enter the UPI transaction ID', false); return; }
-      send.href = waUrl(orderMessage()); SFX.play('add');
+      ord.payLater = false; send.href = waUrl(orderMessage()); SFX.play('add');
       logToday(tray.map(l => ({ ...metaOf(l), qty: l.qty, linePrice: cfgPrice(l) })));
       setTimeout(() => { toast('WhatsApp opened \u2014 tap Send there'); ord.ref = ''; ord.utr = ''; saveOrd(); }, 400);
     }
@@ -655,11 +666,11 @@
       im.onload = () => {
         g.fillStyle = '#1D4A2D'; g.textAlign = 'center'; g.font = '700 54px Georgia, serif';
         g.fillText(contact.upiName, S / 2, 120);
-        g.font = '700 84px Georgia, serif'; g.fillStyle = '#B4532A'; g.fillText(inr(trayTotals().price), S / 2, 225);
+        g.font = '700 84px Georgia, serif'; g.fillStyle = '#B4532A'; g.fillText('Pay ' + inr(trayTotals().price), S / 2, 225);
         const q = 860, x = (S - q) / 2, y = 280; g.drawImage(im, x, y, q, q);
         const lw = q * 0.15; g.drawImage(logo, S / 2 - lw / 2, y + q / 2 - lw / 2, lw, lw);
-        g.fillStyle = '#3B4A3E'; g.font = '600 34px system-ui, sans-serif'; g.fillText('UPI ID: ' + contact.upiId, S / 2, y + q + 70);
-        g.font = '500 28px system-ui, sans-serif'; g.fillText('Ref ' + payRef() + ' \u00b7 open GPay/PhonePe/Paytm \u2192 scan \u2192 upload from gallery', S / 2, y + q + 120);
+        g.fillStyle = '#3B4A3E'; g.font = '600 34px Arial, Helvetica, sans-serif'; g.fillText('UPI ID: ' + contact.upiId, S / 2, y + q + 70);
+        g.font = '500 28px system-ui, sans-serif'; g.fillText('UPI app \u2192 Scan \u2192 Gallery \u2192 enter ' + inr(trayTotals().price) + ' \u00b7 Ref ' + payRef(), S / 2, y + q + 120);
         const a = document.createElement('a'); a.download = `HealthyHub-pay-${payRef()}.png`; a.href = cv.toDataURL('image/png'); a.click();
         toast('QR saved \u2014 open your UPI app and scan from gallery');
       };

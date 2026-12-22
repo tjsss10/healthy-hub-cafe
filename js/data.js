@@ -222,6 +222,9 @@ window.HH = (() => {
     // The cafe's UPI ID (from their Paytm QR). Every order-ahead is paid here first.
     upiId: 'paytm.s3x1kqs@pty',
     upiName: 'The Healthy Hub',
+    // Exactly what the cafe's printed Paytm QR contains. UPI apps trust a scanned static QR;
+    // links that pre-fill an amount are blocked unless they come from a payment gateway.
+    upiQr: 'upi://pay?pa=paytm.s3x1kqs@pty&pn=Paytm&tn=Verified Paytm Account',
   };
 
   return { categories, meals, addons, plans, planRules, branches, promise, contact, RICE, custom, notes };

@@ -975,3 +975,13 @@ html[data-theme=dark] .chip-pill{background:var(--terra) !important}
 .upi-app:active{transform:scale(.92);background:rgba(255,255,255,.2)}
 .upi-app i{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:17px;color:#fff;background:var(--c);box-shadow:0 8px 16px -8px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.3)}
 .upi-app span{line-height:1.15}
+/* pay by scanning the cafe's own QR */
+.pay-how{list-style:none;counter-reset:s;display:grid;gap:10px;margin:2px 0 0;padding:14px;border-radius:22px;text-align:left;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18)}
+.pay-how li{counter-increment:s;position:relative;padding-left:34px;font-size:14px;line-height:1.45;color:rgba(255,255,255,.85)}
+.pay-how li::before{content:counter(s);position:absolute;left:0;top:-1px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;background:#D9773F;color:#fff}
+html[data-theme=dark] .pay-how li::before{background:#F5A524;color:#1B1408}
+.pay-how b{color:#fff}
+.pay-how .btn{display:inline-flex;margin:8px 0 0;min-height:38px;padding:0 14px;font-size:13px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25)}
+.pay-how li>.btn{margin-left:0}
+.pay-how .upi-apps{grid-template-columns:repeat(3,1fr);margin-top:9px}
+.pay-later{display:block;margin-top:4px;text-align:center;font-size:13px;font-weight:600;color:rgba(255,255,255,.75);text-decoration:underline;text-underline-offset:3px}
