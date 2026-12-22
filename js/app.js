@@ -906,7 +906,7 @@
   });
 
   /* ---------- planner ---------- */
-  const plan = { goal: 'muscle', diet: 'any', budget: 250 };
+  const plan = { goal: 'muscle', diet: 'any', budget: Infinity };
   function positionSeg() {
     $$('.seg').forEach(seg => {
       const on = $('button.on', seg), pill = $('.seg-pill', seg);
@@ -921,14 +921,25 @@
     if (b.dataset.diet) plan.diet = b.dataset.diet;
     positionSeg(); renderPicks();
   }));
+  /* budget range follows the menu: cheapest plate to the dearest, then "No limit" */
   const range = $('#budget');
-  let lastStep = 250;
+  const priced = meals.filter(m => m.kcal != null).map(m => m.price);
+  const B_MIN = Math.floor(Math.min(...priced) / 10) * 10, B_TOP = Math.ceil(Math.max(...priced) / 50) * 50, B_STEP = 10, B_ANY = B_TOP + 50;
+  range.min = B_MIN; range.max = B_ANY; range.step = B_STEP; range.value = B_ANY;
+  const budgetLabel = v => v >= B_ANY ? 'No limit' : 'Up to ' + inr(v);
+  function setBudgetUI() {
+    const v = +range.value; plan.budget = v >= B_ANY ? Infinity : v;
+    $('#budgetOut').textContent = budgetLabel(v);
+    range.style.setProperty('--p', ((v - B_MIN) / (B_ANY - B_MIN) * 100) + '%');
+    range.setAttribute('aria-valuetext', budgetLabel(v));
+  }
+  let lastStep = B_ANY;
   range.addEventListener('input', () => {
-    plan.budget = +range.value; $('#budgetOut').textContent = inr(plan.budget);
-    range.style.setProperty('--p', ((plan.budget - 120) / 130 * 100) + '%');
-    if (plan.budget !== lastStep) { SFX.play('tick'); SFX.buzz(3); lastStep = plan.budget; }
+    setBudgetUI();
+    if (+range.value !== lastStep) { SFX.play('tick'); SFX.buzz(3); lastStep = +range.value; }
     renderPicks();
   });
+  setBudgetUI();
   function score(m) {
     if (plan.goal === 'muscle') return m.p * 3 + m.kcal * 0.06 + m.c * 0.3;
     if (plan.goal === 'cut') return (m.p / m.kcal) * 1000 - m.f * 0.6 - Math.max(0, m.kcal - 450) * 0.08;
@@ -963,7 +974,6 @@
         <strong>${v.toFixed(1)} g</strong></div>`).join('');
   }
   $('#leaderboard').addEventListener('click', e => { const r = e.target.closest('[data-n]'); if (r) { SFX.play('open'); openMeal(+r.dataset.n); } });
-  range.style.setProperty('--p', '100%');
 
   /* ---------- pass ---------- */
   $('#plans').innerHTML = plans.map(p => `
