@@ -70,6 +70,7 @@
           <p class="eyebrow" id="greeting">Good afternoon</p>
           <h1>Say the <em>number.</em><br>We'll do the rest.</h1>
           <p class="lede">Every plate has its own number. Pick one, or build your own, and the kitchen plates it exactly.</p>
+          <div class="cooked-pills"><span><svg><use href="#i-leaf"/></svg>Freshly cooked</span><span><svg><use href="#i-check"/></svg>Weighed raw</span><span><svg><use href="#i-target"/></svg>Macros per gram</span></div>
         </div>
         <button class="build-hero" data-build data-sfx="open" aria-label="Build your own plate">
           <span class="bh-bg"><img src="assets/food/chicken-bowl.webp" alt=""><img src="assets/food/paneer-meal.webp" alt=""><img src="assets/food/soya-tikka.webp" alt=""></span>
@@ -84,7 +85,7 @@
         </button>
         <div class="ticker glass" aria-live="polite">
           <div class="ticker-num"><span>No.</span><b id="tickNum">06</b></div>
-          <div class="ticker-txt"><small>Chef's pick</small><strong id="tickName">Tikka Titan</strong><em id="tickMeta">46 g protein · ₹230</em></div>
+          <div class="ticker-txt"><small>Chef's pick</small><strong id="tickName">Chicken Tikka Meal</strong><em id="tickMeta">46 g protein · ₹230</em></div>
           <svg class="ticker-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/></svg>
         </div>
         <ol class="steps">
@@ -134,10 +135,14 @@
     <!-- ================= PLANNER ================= -->
     <section class="view" id="view-goals" data-view="goals">
       <div class="page-head">
-        <p class="eyebrow">Plate Planner</p>
+        <p class="eyebrow">Daily budget · Plate Planner</p>
         <h1>Eat for your <em>goal.</em></h1>
-        <p class="lede">Tell us what you're training for. We'll rank every plate by what matters most.</p>
+        <p class="lede">Know exactly how much to eat today, see what's left, and find the plate that fits.</p>
       </div>
+
+      <div class="card glass budget" id="budgetCard"></div>
+
+      <div class="sec-head" style="margin-top:22px"><h2>Plate Planner</h2><p>Rank every plate by what matters for your goal.</p></div>
 
       <div class="card glass planner">
         <p class="label">Your goal</p>

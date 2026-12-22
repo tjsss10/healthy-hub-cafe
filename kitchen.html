@@ -67,7 +67,7 @@
   <div class="legend"><span><i style="background:#1D4A2D"></i>Veg</span><span><i style="background:#8f2e18"></i>Non-veg</span><span>Only 3 g oil per dish · in-house sauces · pure dairy</span></div>
   <div class="custom">
     <div class="ch"><span>C</span><div><h2>Custom plates</h2><p>The customer shows a green screen saying <b>CUSTOM</b>. Plate exactly what it lists:</p></div></div>
-    <ol><li><b>Protein + grams</b> Weighed RAW (soya = dry weight) · Chicken / Paneer / Soya / Tofu</li><li><b>Style</b> Tikka · Cajun Grill · Peri Peri · BBQ · Plain Grill · Gravy · Bhurji</li><li><b>Carbs</b> Rice by UNCOOKED weight (g) · dosa · brown bread, or none</li><li><b>Sides</b> Veggies · salad · curd · egg · chutney</li><li><b>Requests</b> Less spicy · no onion · Jain …</li></ol>
+    <ol><li><b>Protein + grams</b> Weighed RAW (soya = dry weight) · Chicken / Paneer / Soya / Tofu, or none (Veggie &amp; Salad Bowl)</li><li><b>Style</b> Tikka · Cajun Grill · Peri Peri · BBQ · Plain Grill · Gravy · Bhurji</li><li><b>Carbs</b> Rice by UNCOOKED weight (g) · dosa · brown bread, or none</li><li><b>Sides</b> Veggies / salad 100–300 g · curd · egg · chutney</li><li><b>Requests</b> Less spicy · no onion · Jain …</li></ol>
   </div>
   <div class="addons">
     <div><h2>Add-on codes</h2><p>Only with a dish, never alone. Example: “14 with A1” = Soya Tikka Meal + 50 g chicken.</p></div>
@@ -82,7 +82,7 @@
   document.getElementById('grid').innerHTML = categories.slice(1).map(c => `
     <div class="col"><h2>${titles[c.id]}</h2>${meals.filter(m => m.cat === c.id).map(m => `
       <div class="item"><div class="num ${m.veg ? '' : 'nv'}">${pad(m.n)}</div>
-        <div><b>${m.dish}</b><i>“${m.code}” · ₹${m.price}</i>
+        <div><b>${m.dish}</b><i>₹${m.price}</i>
           <ul>${m.build.map(x => `<li>${x}</li>`).join('')}</ul>
           ${m.choose ? `<small>Ask: ${m.choose.options.join(' / ')}</small>` : ''}${m.rice ? `<small>Ask: ${RICE.join(' / ')}</small>` : ''}
         </div></div>`).join('')}</div>`).join('');
