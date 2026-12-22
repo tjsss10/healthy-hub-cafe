@@ -523,7 +523,7 @@
       `Total: *${inr(t.price)}* \u00b7 ${t.items} item${t.items > 1 ? 's' : ''}`,
       ...(ord.payLater
         ? [`Payment: *NOT PAID \u2014 will pay ${inr(t.price)} at the counter*`, `Ref ${payRef()}`]
-        : [`Payment: *PAID ${inr(t.price)} by UPI*`, `UPI txn ID: *${(ord.utr || '').trim()}* \u00b7 Ref ${payRef()}`, '_Please check it in Paytm before cooking_']),
+        : [`Payment: *PAID ${inr(t.price)} by UPI*`, (ord.utr || '').trim() ? `UPI txn ID: *${ord.utr.trim()}* \u00b7 Ref ${payRef()}` : `Paid at *${new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}* \u00b7 Ref ${payRef()}`, `_Please match ${inr(t.price)} in Paytm before cooking_`]),
       '_Sent from the Healthy Hub menu app_',
     ].join('\n');
   }
@@ -623,9 +623,10 @@
           <p class="qr-apps">Same as the cafe’s Paytm QR · scan from another phone, or save it and pick it from your gallery</p></div>
         <button class="btn ghost block-w" data-save-qr data-sfx="none"><svg><use href="#i-down"/></svg>Save QR to gallery</button>
         <div class="pay-done">
-          <label for="oUtr">After paying, enter the UPI transaction ID</label>
-          <input class="o-input" id="oUtr" inputmode="numeric" autocomplete="off" placeholder="12-digit UTR / UPI ref (last 4 is fine)" value="${esc(ord.utr || '')}">
-          <a class="btn wa block-w" id="waOrder" href="#" target="_blank" rel="noopener" data-sfx="none" aria-disabled="true"><svg><use href="#i-wa"/></svg>I've paid · place order</a>
+          <p class="pd-h"><b>Paid?</b> Send your order to the kitchen</p>
+          <a class="btn wa block-w" id="waOrder" href="#" target="_blank" rel="noopener" data-sfx="none"><svg><use href="#i-wa"/></svg>I've paid · place order</a>
+          <details class="utr-opt"><summary>Add UPI transaction ID (optional)</summary>
+            <input class="o-input" id="oUtr" inputmode="numeric" autocomplete="off" placeholder="12-digit UTR / UPI ref" value="${esc(ord.utr || '')}"></details>
           <p class="pay-fine">Order ref <b>${payRef()}</b>. The cafe checks the payment in Paytm, then starts cooking.</p>
           <a class="pay-later" id="payLater" href="#" target="_blank" rel="noopener" data-sfx="none">Can’t pay now? Order and pay ${inr(t.price)} at the counter</a>
         </div>
@@ -633,13 +634,21 @@
     saveOrd(); updateUtr();
     p.classList.add('on'); document.body.classList.add('locked'); SFX.play('open'); SFX.buzz(12);
   }
-  const utrOk = () => (ord.utr || '').replace(/\D/g, '').length >= 4;
+  const utrOk = () => true;
+  let payTried = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !payTried || !$('#pay').classList.contains('on')) return;
+    payTried = false;
+    const d = $('#pay .pay-done'); if (!d) return;
+    d.classList.add('back'); d.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    SFX.play('tick'); SFX.buzz(15); toast('Payment done? Tap \u201cI\u2019ve paid\u201d to send your order');
+  });
   function updateUtr() { const w = $('#waOrder'); if (w) { w.classList.toggle('dim', !utrOk()); w.setAttribute('aria-disabled', String(!utrOk())); } }
   function closePay() { $('#pay').classList.remove('on'); if (!$('#traySheet').classList.contains('on')) document.body.classList.remove('locked'); SFX.play('close'); }
   $('#pay').addEventListener('input', e => { if (e.target.id === 'oUtr') { ord.utr = e.target.value; e.target.classList.remove('bad'); saveOrd(); updateUtr(); } });
   $('#pay').addEventListener('click', e => {
     if (e.target.closest('[data-pay-close]')) { closePay(); return; }
-    if (e.target.closest('[data-upi-app]')) { try { navigator.clipboard && navigator.clipboard.writeText(String(trayTotals().price)); } catch (er) {} toast('Amount ' + inr(trayTotals().price) + ' copied \u2014 paste it in the app', true); SFX.play('select'); setTimeout(() => $('#oUtr') && $('#oUtr').scrollIntoView({ behavior: 'smooth', block: 'center' }), 1200); return; }
+    if (e.target.closest('[data-upi-app]')) { payTried = true; try { navigator.clipboard && navigator.clipboard.writeText(String(trayTotals().price)).catch(() => {}); } catch (er) {} toast('Amount ' + inr(trayTotals().price) + ' copied \u2014 paste it in the app', true); SFX.play('select'); setTimeout(() => $('#oUtr') && $('#oUtr').scrollIntoView({ behavior: 'smooth', block: 'center' }), 1200); return; }
     if (e.target.closest('[data-copy-upi]')) { (navigator.clipboard ? navigator.clipboard.writeText(contact.upiId) : Promise.reject()).then(() => toast('UPI ID copied'), () => toast(contact.upiId)); SFX.play('tick'); return; }
     if (e.target.closest('[data-save-qr]')) { saveQr(); return; }
     if (e.target.closest('[data-copy-amt]')) { const v = String(trayTotals().price); (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => toast('Amount copied: \u20b9' + v), () => toast('\u20b9' + v)); SFX.play('tick'); return; }
@@ -652,7 +661,6 @@
     }
     const send = e.target.closest('#waOrder');
     if (send) {
-      if (!utrOk()) { e.preventDefault(); const u = $('#oUtr'); u.classList.add('bad'); u.focus(); SFX.play('remove'); SFX.buzz([20, 40, 20]); toast('Pay first, then enter the UPI transaction ID', false); return; }
       ord.payLater = false; send.href = waUrl(orderMessage()); SFX.play('add');
       logToday(tray.map(l => ({ ...metaOf(l), qty: l.qty, linePrice: cfgPrice(l) })));
       setTimeout(() => { toast('WhatsApp opened \u2014 tap Send there'); ord.ref = ''; ord.utr = ''; saveOrd(); }, 400);

@@ -995,3 +995,9 @@ html[data-theme=dark] .amt-chip em{background:#F5A524;color:#1B1408}
 .pay-box .upi-apps{grid-template-columns:repeat(4,1fr)}
 .pay-or{display:flex;align-items:center;gap:10px;margin:4px 0 -2px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.6)}
 .pay-or::before,.pay-or::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.2)}
+.pd-h{margin:0;font-size:15px;color:rgba(255,255,255,.85)}.pd-h b{color:#fff}
+.utr-opt summary{cursor:pointer;font-size:13px;color:rgba(255,255,255,.7);list-style:none}
+.utr-opt summary::before{content:"+ "}.utr-opt[open] summary::before{content:"\2212 "}
+.utr-opt .o-input{margin-top:8px}
+.pay-done.back{border-color:#7BD389;box-shadow:0 0 0 3px rgba(123,211,137,.35),0 18px 40px -18px rgba(0,0,0,.6);animation:backPulse 1.2s var(--spring) 2}
+@keyframes backPulse{50%{transform:scale(1.02)}}
