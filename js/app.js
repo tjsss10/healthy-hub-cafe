@@ -590,15 +590,18 @@
       <circle cx="${cx}" cy="${cx}" r="${lr}" fill="#FBF8F1"/><circle cx="${cx}" cy="${cx}" r="${lr - .6}" fill="#F4EEE2" stroke="#1D4A2D" stroke-width=".25"/>
       <image href="assets/brand/logo.png" x="${cx - lr + .9}" y="${cx - lr + .9}" width="${(lr - .9) * 2}" height="${(lr - .9) * 2}"/></svg>`;
   }
-  /* open a UPI app (no pre-filled payment: apps block those unless they come from a payment gateway) */
+  /* open a UPI app on its payment screen with the cafe's UPI ID filled in.
+     No amount in the link: apps block web links that pre-fill an amount unless a payment gateway signs them. */
   const UA = navigator.userAgent, isAndroid = /Android/i.test(UA), isIOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   function upiApps() {
+    const link = contact.upiQr.replace(/ /g, '%20'), q = link.split('?')[1];
     const app = (name, mark, c, pkg, ios) => ({ name, mark, c,
-      href: isAndroid ? `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${pkg};S.browser_fallback_url=${encodeURIComponent('https://play.google.com/store/apps/details?id=' + pkg)};end` : isIOS ? ios : '#' });
+      href: isAndroid ? `intent://pay?${q}#Intent;scheme=upi;package=${pkg};S.browser_fallback_url=${encodeURIComponent(link)};end` : isIOS ? `${ios}?${q}` : link });
     return [
-      app('Google Pay', 'G', '#1A73E8', 'com.google.android.apps.nbu.paisa.user', 'gpay://'),
-      app('PhonePe', 'Pe', '#5F259F', 'com.phonepe.app', 'phonepe://'),
-      app('Paytm', 'P', '#00B9F1', 'net.one97.paytm', 'paytmmp://'),
+      app('Google Pay', 'G', '#1A73E8', 'com.google.android.apps.nbu.paisa.user', 'gpay://upi/pay'),
+      app('PhonePe', 'Pe', '#5F259F', 'com.phonepe.app', 'phonepe://pay'),
+      app('Paytm', 'P', '#00B9F1', 'net.one97.paytm', 'paytmmp://pay'),
+      { name: 'Other UPI', mark: '\u20b9', c: '#B4532A', href: link },
     ];
   }
   function showPay() {
@@ -609,16 +612,16 @@
         <p class="pay-step"><span>1</span>Pay <i></i><span class="off">2</span>Place order</p>
         <div class="pay-amt">${inr(t.price)}</div>
         <p class="pay-to">to <b>${esc(contact.upiName)}</b> · ${t.items} item${t.items > 1 ? 's' : ''}</p>
+        <div class="pay-box">
+          <p class="pay-box-h"><b>Pay in your UPI app</b><span>Opens with the cafe’s UPI ID ready, then type <b>${inr(t.price)}</b></span></p>
+          <button class="amt-chip" data-copy-amt data-sfx="none"><span>Amount</span><b>${inr(t.price)}</b><em><svg><use href="#i-copy"/></svg>Copy</em></button>
+          <div class="upi-apps">${upiApps().map(a => `<a class="upi-app" data-upi-app href="${a.href}" style="--c:${a.c}" data-sfx="none"><i>${a.mark}</i><span>${a.name}</span></a>`).join('')}</div>
+        </div>
+        <p class="pay-or"><span>or scan the cafe’s QR</span></p>
         <div class="qr-card"><div class="qr-wrap">${qrSvg(contact.upiQr)}<i class="qr-scan"></i></div>
           <div class="qr-id"><span>UPI ID</span><b>${contact.upiId}</b><button data-copy-upi aria-label="Copy UPI ID"><svg><use href="#i-copy"/></svg></button></div>
-          <p class="qr-apps">The cafe’s own Paytm QR · works with any UPI app</p></div>
-        <ol class="pay-how">
-          <li><b>Save this QR</b> (or take a screenshot)<button class="btn ghost" data-save-qr data-sfx="none"><svg><use href="#i-down"/></svg>Save QR</button></li>
-          <li><b>Open your UPI app</b> → Scan → choose the QR from your gallery
-            ${isAndroid || isIOS ? `<div class="upi-apps">${upiApps().map(a => `<a class="upi-app" data-upi-app href="${a.href}" style="--c:${a.c}" data-sfx="none"><i>${a.mark}</i><span>${a.name}</span></a>`).join('')}</div>` : ''}</li>
-          <li><b>Enter ${inr(t.price)}</b> and pay <button class="btn ghost" data-copy-amt data-sfx="none"><svg><use href="#i-copy"/></svg>Copy ${t.price}</button></li>
-          <li>Come back here and enter the transaction ID</li>
-        </ol>
+          <p class="qr-apps">Same as the cafe’s Paytm QR · scan from another phone, or save it and pick it from your gallery</p></div>
+        <button class="btn ghost block-w" data-save-qr data-sfx="none"><svg><use href="#i-down"/></svg>Save QR to gallery</button>
         <div class="pay-done">
           <label for="oUtr">After paying, enter the UPI transaction ID</label>
           <input class="o-input" id="oUtr" inputmode="numeric" autocomplete="off" placeholder="12-digit UTR / UPI ref (last 4 is fine)" value="${esc(ord.utr || '')}">
@@ -636,7 +639,7 @@
   $('#pay').addEventListener('input', e => { if (e.target.id === 'oUtr') { ord.utr = e.target.value; e.target.classList.remove('bad'); saveOrd(); updateUtr(); } });
   $('#pay').addEventListener('click', e => {
     if (e.target.closest('[data-pay-close]')) { closePay(); return; }
-    if (e.target.closest('[data-upi-app]')) { SFX.play('select'); setTimeout(() => $('#oUtr') && $('#oUtr').scrollIntoView({ behavior: 'smooth', block: 'center' }), 1200); return; }
+    if (e.target.closest('[data-upi-app]')) { try { navigator.clipboard && navigator.clipboard.writeText(String(trayTotals().price)); } catch (er) {} toast('Amount ' + inr(trayTotals().price) + ' copied \u2014 paste it in the app', true); SFX.play('select'); setTimeout(() => $('#oUtr') && $('#oUtr').scrollIntoView({ behavior: 'smooth', block: 'center' }), 1200); return; }
     if (e.target.closest('[data-copy-upi]')) { (navigator.clipboard ? navigator.clipboard.writeText(contact.upiId) : Promise.reject()).then(() => toast('UPI ID copied'), () => toast(contact.upiId)); SFX.play('tick'); return; }
     if (e.target.closest('[data-save-qr]')) { saveQr(); return; }
     if (e.target.closest('[data-copy-amt]')) { const v = String(trayTotals().price); (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => toast('Amount copied: \u20b9' + v), () => toast('\u20b9' + v)); SFX.play('tick'); return; }

@@ -985,3 +985,13 @@ html[data-theme=dark] .pay-how li::before{background:#F5A524;color:#1B1408}
 .pay-how li>.btn{margin-left:0}
 .pay-how .upi-apps{grid-template-columns:repeat(3,1fr);margin-top:9px}
 .pay-later{display:block;margin-top:4px;text-align:center;font-size:13px;font-weight:600;color:rgba(255,255,255,.75);text-decoration:underline;text-underline-offset:3px}
+.pay-box{display:grid;gap:12px;padding:16px;border-radius:24px;text-align:left;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22)}
+.pay-box-h b{display:block;font-size:17px;color:#fff}.pay-box-h span{display:block;margin-top:3px;font-size:13px;color:rgba(255,255,255,.75)}.pay-box-h span b{display:inline;font-size:13px}
+.amt-chip{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;border-radius:16px;background:#FBF8F0;color:#18261C;text-align:left}
+.amt-chip span{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#6E9C3D}
+.amt-chip b{flex:1;font-size:22px;font-weight:800}
+.amt-chip em{display:flex;align-items:center;gap:6px;font-style:normal;font-size:13px;font-weight:700;padding:7px 12px;border-radius:11px;background:#1D4A2D;color:#fff}
+html[data-theme=dark] .amt-chip em{background:#F5A524;color:#1B1408}
+.pay-box .upi-apps{grid-template-columns:repeat(4,1fr)}
+.pay-or{display:flex;align-items:center;gap:10px;margin:4px 0 -2px;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.6)}
+.pay-or::before,.pay-or::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.2)}
