@@ -66,10 +66,10 @@
   const root = document.documentElement, metaTheme = $('meta[name=theme-color]');
   const setTheme = (th, anim) => {
     if (anim) { root.classList.add('theme-anim'); setTimeout(() => root.classList.remove('theme-anim'), 600); }
-    root.dataset.theme = th; metaTheme.content = th === 'dark' ? '#0D1611' : '#F4EEE2';
-    try { localStorage.setItem('hh-theme', th); } catch (e) {}
+    root.dataset.theme = th; metaTheme.content = th === 'dark' ? '#0D1611' : '#F3EFE6';
+    try { localStorage.setItem('hh-theme-v2', th); } catch (e) {}
   };
-  setTheme(root.dataset.theme || 'dark');
+  setTheme(root.dataset.theme || 'light');
   $('#themeToggle').addEventListener('click', () => { setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark', true); SFX.play('toggle'); });
   $('#themeToggle').dataset.sfx = 'none';
 
@@ -214,30 +214,23 @@
     </div>`;
   }
   function mealCard(m, extra = '', why = '') {
-    if (m.cat === 'drinks') return `
-      <button class="meal mini glass reveal" data-n="${m.n}" data-sfx="open" aria-label="No. ${m.n}, ${m.dish}, ${inr(m.price)}">
-        <div class="meal-img"><img src="${m.img}" alt="" loading="lazy"><span class="num-badge glass-sm"><small>No.</small><b>${pad(m.n)}</b></span></div>
-        <div class="meal-body">
-          <div class="meal-top"><h3>${m.code}</h3></div>
-          <p class="meal-dish">${m.desc}</p>
-          <div class="mini-row"><strong>${inr(m.price)}</strong><span class="add-mini" data-quick="${m.n}" data-sfx="none" role="button" aria-label="Add ${m.dish} to tray"><svg><use href="#i-plus"/></svg></span></div>
-        </div>
-      </button>`;
-    const tags = (m.tags || []).slice(0, 2).map(t => `<span class="pill-tag ${t === 'Signature' || t === 'Best value' ? 'sig' : ''}">${t}</span>`).join('');
+    const tag = m.n === 6 ? 'Chef\u2019s pick' : (m.tags || [])[0];
+    const mac = m.kcal != null
+      ? `<div class="m-mac"><b>${m.kcal}<small>kcal</small></b><span><i>${m.p}g</i>P</span><span><i>${m.c}g</i>C</span><span><i>${m.f}g</i>F</span></div>`
+      : `<div class="m-mac drink"><span>${m.desc}</span></div>`;
     return `
-      <button class="meal glass reveal" data-n="${m.n}" data-sfx="open" aria-label="No. ${m.n}, ${m.dish}, ${inr(m.price)}">
-        <div class="meal-img">
-          <img src="${m.img}" alt="${m.dish}" loading="lazy">
-          <span class="num-badge glass-sm"><small>No.</small><b>${pad(m.n)}</b></span>
-          <span class="price-tag">${inr(m.price)}</span>
-          <div class="on-img">${m.spicy ? '<span class="pill-tag">Spicy</span>' : ''}${tags}</div>
+      <button class="meal mc2 reveal ${extra ? 'wide' : ''}" data-n="${m.n}" data-sfx="open" aria-label="No. ${m.n}, ${m.dish}, ${inr(m.price)}">
+        <div class="m-tile">
+          <span class="m-no">No. <b>${pad(m.n)}</b></span><span class="m-price">${inr(m.price)}</span>
+          <div class="m-plate"><img src="${m.img}" alt="${m.dish}" loading="lazy"></div>
+          ${tag ? `<span class="m-tag ${tag === 'Best value' || m.n === 6 ? 'hot' : ''}">${tag}</span>` : ''}
           ${extra}
         </div>
-        <div class="meal-body">
-          <div class="meal-top"><h3>${m.code}</h3>${vegDot(m)}</div>
-          <p class="meal-dish">${m.sub}</p>
+        <div class="m-info">
+          <div class="m-name"><h3>${m.code}</h3>${vegDot(m)}</div>
+          ${m.kcal != null ? `<p class="m-sub">${m.sub}</p>` : ''}
           ${why ? `<p class="why"><svg><use href="#i-bolt"/></svg>${why}</p>` : ''}
-          ${macroBars(m)}
+          <div class="m-foot">${mac}<span class="m-add" data-quick="${m.n}" data-sfx="none" role="button" aria-label="Add ${m.dish} to tray"><svg><use href="#i-plus"/></svg></span></div>
         </div>
       </button>`;
   }
@@ -251,7 +244,7 @@
       const ms = shown.filter(m => m.cat === c.id);
       if (!ms.length) return;
       html += `<div class="cat-head reveal"><h2>${c.id === 'drinks' ? 'Beverages &amp; Light Bites' : c.label + (c.id === 'salads' ? '' : ' Specials')}</h2><span>No. ${pad(ms[0].n)}–${pad(ms[ms.length - 1].n)}</span></div>`;
-      html += ms.map(m => mealCard(m)).join('');
+      html += '<div class="m-grid">' + ms.map(m => mealCard(m)).join('') + '</div>';
     });
     list.innerHTML = html;
     $('#emptyState').hidden = !!shown.length;
