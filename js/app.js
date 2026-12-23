@@ -494,8 +494,10 @@
     updateReady();
   }
   /* ---------- order ahead via WhatsApp: delivery + payment ---------- */
-  const WHEN = [0, 10, 15, 20, 30, 45];
+  // Every dish is cooked fresh: the earliest pickup / delivery slot is 20 minutes (more than 18 min cooking)
+  const WHEN = [20, 25, 30, 45, 60];
   const ord = Object.assign({ name: '', when: 20, mode: 'pickup', branch: branches[0].label, addr: '', land: '', loc: '', pay: 'counter' }, store.get('hh-order', {}));
+  if (!WHEN.includes(ord.when)) ord.when = WHEN.find(w => w >= ord.when) || WHEN[0];
   if (!branches.some(b => b.label === ord.branch)) ord.branch = (branches.find(b => b.gym === ord.branch) || branches[0]).label;
   const esc = v => String(v || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const payRef = () => { if (!ord.ref || ord.refAt < Date.now() - 3600e3) { ord.ref = 'HH-' + String(Math.floor(1000 + Math.random() * 9000)); ord.refAt = Date.now(); } return ord.ref; };
