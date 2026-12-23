@@ -1,0 +1,10 @@
+{
+  "name": "healthy-hub-cafe",
+  "private": true,
+  "description": "The Healthy Hub Cafe — QR menu, member passes and owner dashboard",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@vercel/blob": "^3.0.1",
+    "exceljs": "^4.4.0"
+  }
+}

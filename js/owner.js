@@ -1,0 +1,239 @@
+/* Owner dashboard: members, pass meals, renewals, live Excel. Talks to /api/owner and /api/sheet. */
+(() => {
+  const H = window.HH;
+  const $ = (s, r = document) => r.querySelector(s);
+  const app = $('#app');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
+  const pad = n => String(n).padStart(2, '0');
+  const planName = id => (H.plans.find(p => p.id === id) || {}).name || id;
+  const dShort = ymd => ymd ? new Date(ymd + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }) : '';
+  const tShort = iso => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const phoneFmt = p => String(p).replace(/(\d{5})(\d{5})/, '$1 $2');
+  let token = ''; try { token = localStorage.getItem('hh-otoken') || ''; } catch (e) {}
+  const S = { data: null, tab: 'members', q: '', filter: 'all', mealsDay: 'today' };
+
+  let tT;
+  const toast = (m, bad) => { const t = $('#toast'); t.textContent = m; t.className = 'toast on' + (bad ? ' bad' : ''); clearTimeout(tT); tT = setTimeout(() => t.className = 'toast', 2600); };
+  async function api(a, body) {
+    const r = await fetch('/api/owner?a=' + a, { method: body ? 'POST' : 'GET', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401 && a !== 'login') { setToken(''); login(); throw new Error('Please log in again.'); }
+    if (!r.ok) throw Object.assign(new Error(j.message || j.error || 'Could not reach the server.'), { code: j.error });
+    return j;
+  }
+  const setToken = t => { token = t; try { localStorage.setItem('hh-otoken', t); } catch (e) {} };
+
+  /* ---------- login ---------- */
+  function login(msg) {
+    $('#refresh').hidden = $('#logout').hidden = true;
+    app.innerHTML = `<div class="login">
+      <img src="assets/brand/logo.png" alt="">
+      <h2 class="serif">Owner login</h2><p>Members, pass meals and the live Excel sheet. Cafe owner only.</p>
+      <input class="in" id="pw" type="password" placeholder="Owner password" autocomplete="current-password">
+      ${msg ? `<div class="err">${esc(msg)}</div>` : ''}
+      <button class="btn p w" id="go" style="margin-top:12px">Log in</button></div>`;
+    const go = async () => {
+      const b = $('#go'); b.disabled = true; b.textContent = 'Checking…';
+      try { const r = await api('login', { password: $('#pw').value }); setToken(r.token); load(); }
+      catch (e) { login(e.code === 'setup' ? e.message : e.message); }
+    };
+    $('#go').onclick = go; $('#pw').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#pw').focus();
+  }
+
+  /* ---------- data ---------- */
+  async function load() {
+    if (!token) return login();
+    if (!S.data) app.innerHTML = '<div class="empty" style="margin-top:30px">Loading…</div>';
+    try { S.data = await api('data'); S.at = new Date(); render(); }
+    catch (e) { if (token) app.innerHTML = `<div class="err" style="margin-top:30px">${esc(e.message)}</div>`; }
+  }
+
+  function kpis() {
+    const d = S.data, act = d.members.filter(m => m.state === 'active'), month = d.today.slice(0, 7);
+    const live = d.meals.filter(x => !x.undone);
+    const due = live.filter(x => x.extrasStatus === 'due').reduce((s, x) => s + x.extrasAmt, 0);
+    const soon = act.filter(m => m.daysLeft <= 7 || m.left <= 3).length;
+    const sales = d.renewals.filter(r => r.t.slice(0, 7) === month).reduce((s, r) => s + (r.paid || 0), 0);
+    return `<div class="kpis">
+      <div class="kpi"><small>Active members</small><b>${act.length}</b></div>
+      <div class="kpi"><small>Pass meals today</small><b>${live.filter(x => x.day === d.today).length}</b></div>
+      <div class="kpi"><small>Pass meals this month</small><b>${live.filter(x => x.day.startsWith(month)).length}</b></div>
+      <div class="kpi ${soon ? 'warn' : ''}"><small>Ending soon</small><b>${soon}</b></div>
+      <div class="kpi ${due ? 'warn' : ''}"><small>Unpaid extras</small><b>${inr(due)}</b></div>
+      <div class="kpi"><small>Pass sales this month</small><b>${inr(sales)}</b></div>
+    </div>`;
+  }
+
+  function render() {
+    $('#refresh').hidden = $('#logout').hidden = false;
+    app.innerHTML = kpis() + `
+      <div class="tabs">${[['members', 'Members'], ['meals', 'Pass meals'], ['add', '+ Add member'], ['excel', 'Excel sheet']].map(([k, v]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${v}</button>`).join('')}</div>
+      <div id="pane"></div><p class="updated">Updated ${S.at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</p>`;
+    ({ members: paneMembers, meals: paneMeals, add: paneAdd, excel: paneExcel })[S.tab]();
+  }
+
+  const stateOf = m => m.state === 'active' && (m.daysLeft <= 7 || m.left <= 3) ? 'soon' : m.state === 'used up' ? 'used' : m.state;
+  const stateTxt = { active: 'Active', soon: 'Ending soon', expired: 'Expired', used: 'Used up', paused: 'Paused' };
+
+  function paneMembers() {
+    const order = { soon: 0, active: 1, used: 2, expired: 3, paused: 4 };
+    let ms = S.data.members.slice().sort((a, b) => (order[stateOf(a)] - order[stateOf(b)]) || (a.daysLeft - b.daysLeft) || a.name.localeCompare(b.name));
+    if (S.filter !== 'all') ms = ms.filter(m => stateOf(m) === S.filter || (S.filter === 'active' && stateOf(m) === 'soon'));
+    if (S.q) { const q = S.q.toLowerCase(); ms = ms.filter(m => m.name.toLowerCase().includes(q) || m.phone.includes(q.replace(/\D/g, '') || '¤')); }
+    $('#pane').innerHTML = `
+      <div class="bar"><input class="in" id="q" placeholder="Search name or phone" value="${esc(S.q)}">
+        ${['all', 'active', 'soon', 'expired', 'used'].map(f => `<button class="chip ${S.filter === f ? 'on' : ''}" data-f="${f}">${f === 'all' ? 'All' : stateTxt[f]}</button>`).join('')}</div>
+      ${ms.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Member</th><th class="hide-m">Plan</th><th>Meals left</th><th class="hide-m">Expires</th><th>Status</th><th></th></tr></thead><tbody>
+      ${ms.map(m => `<tr>
+        <td class="who"><b>${esc(m.name)}</b><small>${phoneFmt(m.phone)} · ${m.plan === 'veg' ? 'Veg' : 'Non-veg'}${m.branch ? ' · ' + esc(m.branch.split(' (')[0]) : ''}</small></td>
+        <td class="hide-m">${m.plan === 'veg' ? 'Veg' : 'Non-veg'}</td>
+        <td><div class="meter"><b>${m.left}</b><i><s style="width:${Math.round(m.left / Math.max(1, m.mealsTotal) * 100)}%"></s></i><small>/${m.mealsTotal}</small></div></td>
+        <td class="hide-m">${dShort(m.expires)}<br><small style="color:var(--muted)">${m.daysLeft >= 0 ? m.daysLeft + ' days left' : 'ended'}</small></td>
+        <td><span class="pill ${stateOf(m)}">${stateTxt[stateOf(m)]}</span></td>
+        <td><div class="acts"><button class="act t" data-serve="${m.phone}" ${m.state === 'active' ? '' : 'disabled'}>Serve meal</button><button class="act" data-more="${m.phone}">More</button></div></td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="empty">${S.data.members.length ? 'No members match.' : 'No members yet. Add the first one in “+ Add member”.'}</div>`}`;
+    const q = $('#q'); q.oninput = () => { S.q = q.value; const p = q.selectionStart; paneMembers(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); };
+  }
+
+  function paneMeals() {
+    const d = S.data;
+    let rows = d.meals.slice().reverse();
+    if (S.mealsDay === 'today') rows = rows.filter(x => x.day === d.today);
+    if (S.mealsDay === 'due') rows = rows.filter(x => x.extrasStatus === 'due' && !x.undone);
+    $('#pane').innerHTML = `
+      <div class="bar">${[['today', 'Today'], ['due', 'Extras due'], ['all', 'All']].map(([k, v]) => `<button class="chip ${S.mealsDay === k ? 'on' : ''}" data-md="${k}">${v}</button>`).join('')}</div>
+      ${rows.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Time</th><th>Member</th><th>Dish</th><th>Meal</th><th>Extras</th><th class="hide-m">Branch</th><th></th></tr></thead><tbody>
+      ${rows.slice(0, 300).map(x => `<tr style="${x.undone ? 'opacity:.45;text-decoration:line-through' : ''}">
+        <td>${tShort(x.t)}<br><small style="color:var(--muted)">${x.by === 'counter' ? 'Counter' : 'App'}</small></td>
+        <td class="who"><b>${esc(x.name)}</b><small>${phoneFmt(x.phone)}</small></td>
+        <td>No. ${pad(x.n)} · ${esc(x.dish)}</td><td>${x.no}/${x.of}</td>
+        <td>${x.extrasAmt ? `${inr(x.extrasAmt)} <span class="pill ${x.extrasStatus === 'due' ? 'due' : 'ok'}">${x.extrasStatus === 'due' ? 'DUE' : x.extrasStatus === 'paid-online' ? 'Paid online' : 'Paid'}</span><br><small style="color:var(--muted)">${esc((x.extras || []).map(e => e.name).join(', '))}</small>` : '—'}</td>
+        <td class="hide-m">${esc(x.branch)}</td>
+        <td><div class="acts">${x.extrasStatus === 'due' && !x.undone ? `<button class="act t" data-paid="${x.id}">Mark paid</button>` : ''}${!x.undone ? `<button class="act" data-undo="${x.id}">Undo</button>` : ''}</div></td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="empty">${S.mealsDay === 'today' ? 'No pass meals yet today.' : 'Nothing here.'}</div>`}`;
+  }
+
+  function paneAdd() {
+    const today = S.data.today;
+    $('#pane').innerHTML = `<div class="card" style="max-width:620px">
+      <h3>Add a member</h3><p class="s">After they pay for a pass at the counter. They get a 4-digit PIN to log in to the app.</p>
+      <div class="grid2">
+        <div><label class="l">Name</label><input class="in" id="aName" placeholder="Full name" maxlength="50"></div>
+        <div><label class="l">Phone</label><input class="in" id="aPhone" inputmode="numeric" placeholder="10-digit mobile" maxlength="14"></div>
+        <div><label class="l">Plan</label><select class="in" id="aPlan">${H.plans.map(p => `<option value="${p.id}">${p.name} · ${inr(p.price)}</option>`).join('')}</select></div>
+        <div><label class="l">Amount paid (₹)</label><input class="in" id="aPaid" inputmode="numeric" value="${H.plans[0].price}"></div>
+        <div><label class="l">Start date</label><input class="in" id="aStart" type="date" value="${today}"></div>
+        <div><label class="l">Home branch</label><select class="in" id="aBranch">${H.branches.map(b => `<option>${b.label}</option>`).join('')}</select></div>
+      </div>
+      <button class="btn p w" id="aGo" style="margin-top:18px">Create member account</button>
+      <div id="aOut"></div></div>`;
+    $('#aPlan').onchange = e => { $('#aPaid').value = (H.plans.find(p => p.id === e.target.value) || {}).price; };
+    $('#aGo').onclick = async () => {
+      const b = $('#aGo'); b.disabled = true;
+      try {
+        const r = await api('member-add', { name: $('#aName').value, phone: $('#aPhone').value, plan: $('#aPlan').value, paid: $('#aPaid').value, start: $('#aStart').value, branch: $('#aBranch').value });
+        $('#aOut').innerHTML = pinCard(r.member, r.pin, true);
+        toast('Member added'); S.data = await api('data'); S.at = new Date();
+      } catch (e) { toast(e.message, true); }
+      b.disabled = false;
+    };
+  }
+  function pinCard(m, pin, isNew) {
+    const msg = `Hi ${m.name.split(' ')[0]}! ${isNew ? 'Welcome to The Healthy Hub Cafe monthly pass' : 'Your new Healthy Hub Cafe PIN'} 🥗\n\nLog in on the app: ${location.origin}/#pass\nPhone: ${m.phone}\nPIN: ${pin}\n\n${planName(m.plan)} · ${m.mealsTotal} meals · valid till ${dShort(m.expires)}.\nPlease keep your PIN private.`;
+    return `<div class="pinbox"><small>${isNew ? `${esc(m.name)}'s` : 'New'} PIN — shown only once</small><b>${pin}</b>
+      <a class="btn wa w" target="_blank" rel="noopener" href="https://wa.me/91${m.phone}?text=${encodeURIComponent(msg)}">Send PIN to ${esc(m.name.split(' ')[0])} on WhatsApp</a></div>`;
+  }
+
+  function paneExcel() {
+    const k = S.data.feedKey, base = location.origin + '/api/sheet?k=' + k;
+    $('#pane').innerHTML = `
+      <div class="card"><h3>Download the Excel sheet</h3><p class="s">Overview, Members, Pass meals, Renewals and Daily — sorted, coloured and ready to filter. Built from the latest data every time.</p>
+        <button class="btn p" id="xDl">⬇ Download Excel (.xlsx)</button></div>
+      <div class="card"><h3>Live Excel — updates by itself</h3><p class="s">Connect Excel once and it refreshes on its own. Keep this link private: anyone with it can read the member list.</p>
+        <div class="link"><input readonly value="${base}" id="xLive"><button class="btn g" data-copy="xLive">Copy</button></div>
+        <ol class="steps">
+          <li>Open Excel → <b>Data</b> → <b>Get Data</b> → <b>From Web</b> (or <b>From Web</b> on the Data tab).</li>
+          <li>Paste the link → <b>OK</b>. Tick <b>Members</b>, <b>Pass meals</b>, <b>Renewals</b> and <b>Daily</b> → <b>Load</b>.</li>
+          <li>Right-click any table → <b>Refresh</b>. For automatic updates: <b>Data</b> → <b>Queries &amp; Connections</b> → right-click a query → <b>Properties</b> → tick <b>Refresh every 5 minutes</b> and <b>Refresh data when opening the file</b>.</li>
+        </ol></div>
+      <div class="card"><h3>Google Sheets (optional)</h3><p class="s">Paste one formula per tab in a new Google Sheet. It refreshes by itself about every hour.</p>
+        ${['members', 'meals', 'renewals', 'daily'].map(t => `<div class="link"><input readonly id="g${t}" value='=IMPORTDATA("${base}&f=csv&tab=${t}")'><button class="btn g" data-copy="g${t}">Copy ${t}</button></div>`).join('')}
+      </div>`;
+    $('#xDl').onclick = async () => {
+      const b = $('#xDl'); b.disabled = true; b.textContent = 'Building…';
+      try {
+        const r = await fetch('/api/sheet', { headers: { Authorization: 'Bearer ' + token } });
+        if (!r.ok) throw new Error('Could not build the sheet.');
+        const blob = await r.blob(), a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = `HealthyHub-Members-${S.data.today}.xlsx`; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      } catch (e) { toast(e.message, true); }
+      b.disabled = false; b.textContent = '⬇ Download Excel (.xlsx)';
+    };
+  }
+
+  /* ---------- modals ---------- */
+  const modal = html => { $('#modBody').innerHTML = html; $('#mod').hidden = false; };
+  const closeModal = () => { $('#mod').hidden = true; };
+  $('#mod').addEventListener('click', e => { if (e.target.id === 'mod' || e.target.closest('[data-x]')) closeModal(); });
+  const member = phone => S.data.members.find(m => m.phone === phone);
+
+  function serveModal(m) {
+    const ok = H.meals.filter(x => H.passEligible(m.plan, x));
+    const ex = [...H.addons.filter(a => m.plan === 'nonveg' || a.veg).map(a => ({ id: a.id, t: `${a.id} · ${a.name} ${a.qty}`, p: a.price })),
+      ...H.meals.filter(x => x.cat === 'drinks').map(x => ({ id: String(x.n), t: `${pad(x.n)} · ${x.dish}`, p: x.price }))];
+    modal(`<h3>Serve a pass meal</h3><p style="color:var(--muted);font-size:14px;margin:4px 0 10px">${esc(m.name)} · ${planName(m.plan)} · <b>${m.left} left</b></p>
+      <label class="l">Dish (up to ${H.passRules.proteinCap} g protein)</label><select class="in" id="sDish">${ok.map(x => `<option value="${x.n}">No. ${pad(x.n)} · ${esc(x.dish)}</option>`).join('')}</select>
+      <label class="l">Extras (charged)</label><div style="display:grid;gap:6px;max-height:180px;overflow:auto">${ex.map(o => `<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" value="${o.id}" data-p="${o.p}" class="sx"> ${esc(o.t)} <b style="margin-left:auto">${inr(o.p)}</b></label>`).join('')}</div>
+      <label class="l">Branch</label><select class="in" id="sBr">${H.branches.map(b => `<option ${b.label === m.branch ? 'selected' : ''}>${b.label}</option>`).join('')}</select>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-weight:700"><input type="checkbox" id="sPaid" checked> Extras paid now</label>
+      <div class="row"><button class="btn g" data-x style="flex:1">Cancel</button><button class="btn t" id="sGo" style="flex:2">Serve pass meal<span id="sAmt"></span></button></div>`);
+    const amt = () => [...document.querySelectorAll('.sx:checked')].reduce((s, c) => s + +c.dataset.p, 0);
+    $('#modBody').onchange = () => { $('#sAmt').textContent = amt() ? ' + ' + inr(amt()) + ' extras' : ''; };
+    $('#sGo').onclick = async () => {
+      try {
+        const r = await api('serve', { phone: m.phone, n: +$('#sDish').value, extras: [...document.querySelectorAll('.sx:checked')].map(c => c.value), branch: $('#sBr').value, extrasPaid: $('#sPaid').checked });
+        closeModal(); toast(`Served · meal ${r.meal.no} of ${r.meal.of}`); load();
+      } catch (e) { toast(e.message, true); }
+    };
+  }
+  function moreModal(m) {
+    modal(`<h3>${esc(m.name)}</h3><p style="color:var(--muted);font-size:14px;margin:4px 0 6px">${phoneFmt(m.phone)} · ${planName(m.plan)}<br>${m.mealsUsed} of ${m.mealsTotal} used · ${dShort(m.start)} → ${dShort(m.expires)}${m.paid ? ' · paid ' + inr(m.paid) : ''}</p>
+      <label class="l">Renew pass</label>
+      <div style="display:flex;gap:8px"><select class="in" id="rPlan">${H.plans.map(p => `<option value="${p.id}" ${p.id === m.plan ? 'selected' : ''}>${p.name} · ${inr(p.price)}</option>`).join('')}</select><button class="btn p" id="rGo">Renew</button></div>
+      <p style="font-size:12.5px;color:var(--muted);margin-top:6px">Starts today, valid ${H.plans[0].days} days. Unused meals of a live pass carry over.</p>
+      <label class="l">Correct meal count</label>
+      <div style="display:flex;gap:8px"><button class="btn g" data-adj="-1" style="flex:1">− 1 meal</button><button class="btn g" data-adj="1" style="flex:1">+ 1 meal</button></div>
+      <label class="l">Account</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g" id="pinGo" style="flex:1">Reset PIN</button><button class="btn g" id="pauseGo" style="flex:1">${m.active ? 'Pause pass' : 'Resume pass'}</button></div>
+      <div id="mOut"></div>
+      <div class="row"><button class="btn g w" data-x>Close</button></div>`);
+    const after = async (msg) => { toast(msg); S.data = await api('data'); S.at = new Date(); render(); };
+    $('#rGo').onclick = async () => { try { await api('renew', { phone: m.phone, plan: $('#rPlan').value }); closeModal(); after('Pass renewed'); } catch (e) { toast(e.message, true); } };
+    document.querySelectorAll('[data-adj]').forEach(b => b.onclick = async () => { try { const r = await api('adjust', { phone: m.phone, delta: +b.dataset.adj, note: 'owner correction' }); closeModal(); after(`Now ${r.member.left} meals left`); } catch (e) { toast(e.message, true); } });
+    $('#pinGo').onclick = async () => { try { const r = await api('reset-pin', { phone: m.phone }); $('#mOut').innerHTML = pinCard(m, r.pin, false); } catch (e) { toast(e.message, true); } };
+    $('#pauseGo').onclick = async () => { try { await api('member-edit', { phone: m.phone, active: !m.active }); closeModal(); after(m.active ? 'Pass paused' : 'Pass resumed'); } catch (e) { toast(e.message, true); } };
+  }
+
+  /* ---------- events ---------- */
+  app.addEventListener('click', async e => {
+    const t = e.target.closest('[data-tab]'); if (t) { S.tab = t.dataset.tab; render(); return; }
+    const f = e.target.closest('[data-f]'); if (f) { S.filter = f.dataset.f; paneMembers(); return; }
+    const md = e.target.closest('[data-md]'); if (md) { S.mealsDay = md.dataset.md; paneMeals(); return; }
+    const sv = e.target.closest('[data-serve]'); if (sv) return serveModal(member(sv.dataset.serve));
+    const mo = e.target.closest('[data-more]'); if (mo) return moreModal(member(mo.dataset.more));
+    const cp = e.target.closest('[data-copy]'); if (cp) { const i = $('#' + cp.dataset.copy); i.select(); try { await navigator.clipboard.writeText(i.value); } catch (er) { document.execCommand('copy'); } toast('Copied'); return; }
+    const pd = e.target.closest('[data-paid]'); if (pd) { try { await api('extras-paid', { id: pd.dataset.paid }); toast('Marked as paid'); load(); } catch (er) { toast(er.message, true); } return; }
+    const ud = e.target.closest('[data-undo]');
+    if (ud) {
+      if (!ud.dataset.armed) { ud.dataset.armed = 1; ud.textContent = 'Sure?'; setTimeout(() => { if (ud.isConnected) { delete ud.dataset.armed; ud.textContent = 'Undo'; } }, 2500); return; }
+      try { await api('undo', { id: ud.dataset.undo }); toast('Meal returned to the pass'); load(); } catch (er) { toast(er.message, true); }
+    }
+  });
+  $('#refresh').onclick = () => load();
+  $('#logout').onclick = () => { setToken(''); S.data = null; login(); };
+  setInterval(() => { if (token && document.visibilityState === 'visible' && $('#mod').hidden && (S.tab === 'members' || S.tab === 'meals')) load(); }, 60000);
+  load();
+})();

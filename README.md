@@ -36,7 +36,7 @@ A phone app that opens from a QR code on the table. No install, no login.
 
 | | |
 |---|---|
-| **Numbered menu** | 25 dishes with prices, photos and macros, plus add-on codes A1–A10 (for example "14 with A1") |
+| **Numbered menu** | 44 dishes (paneer, chicken, soya, tofu, egg, fish, salads, drinks) with prices, photos and macros, plus add-on codes A1–A10 (for example "14 with A1") |
 | **Build your own plate** | Chicken, paneer, soya or tofu · 7 cooking styles · rice by uncooked weight, dosa or bread · sides · special requests |
 | **Raw-weight macros** | USDA FoodData Central and IFCT 2017 reference values, plus the cafe's 3 g of oil per dish |
 | **Order ahead** | Name, branch, pickup, dine-in or home delivery (address, landmark, map pin), and a "ready in" time, sent to the kitchen as a formatted WhatsApp message |
@@ -44,7 +44,10 @@ A phone app that opens from a QR code on the table. No install, no login.
 | **Pay online** | Razorpay checkout (UPI apps, cards), verified on the server, with the cafe's own Paytm QR and pay-at-counter as fallbacks |
 | **Counter screen** | Shows the order number in huge type for the chef, and keeps the phone screen awake |
 | **Plate planner** | Ranks plates for building muscle, losing fat or staying fit, by diet and budget, plus protein per ₹100 |
-| **Monthly pass** | Veg and non-veg meal passes, with a meal tracker kept on the customer's phone |
+| **Member accounts** | Only monthly pass members get an account (phone + 4-digit PIN). Meals left, expiry and history come from the server |
+| **Strict pass rules** | One dish up to 200 g protein per pass meal, 1 per order, 2 a day, veg/non-veg/fish eligibility, expiry, and extras paid before the meal. All checked on the server |
+| **Owner dashboard** | `/owner`: members, pass meals, renewals, unpaid extras, serve at the counter, PIN reset, undo |
+| **Live Excel sheet** | Styled .xlsx (Overview, Members, Pass meals, Renewals, Daily) built from live data, plus a link Excel or Google Sheets refreshes by itself |
 | **Design** | Clean cream and forest-green UI with an optional dark mode, round-plate menu cards, spring animations, sounds generated in the browser and haptics |
 | **PWA** | Can be installed from the browser and works offline through a service worker |
 
@@ -56,6 +59,12 @@ Zomato-style checkout: the customer taps **Pay**, picks Google Pay, PhonePe, Pay
 - `api/pay-verify.js` checks Razorpay's signature and asks Razorpay for the payment status before the order is marked as paid.
 - It switches on when two environment variables are set in Vercel: `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Use test keys (`rzp_test_…`) to try it; swap in live keys after the cafe's Razorpay account is verified.
 - With no keys, the app falls back to paying with the cafe's own Paytm QR.
+
+## Members, owner dashboard and Excel
+
+- Data is one private JSON file in a **Vercel Blob** store (`db/cafe.json`). Every write is compare-and-swap on the file's ETag, so two updates at once can't overwrite each other.
+- The owner logs in at `/owner` with the `OWNER_PASSWORD` environment variable. Member PINs are stored as salted scrypt hashes; 5 wrong PINs lock the account for 15 minutes.
+- Pass rules live in `passRules` in `js/data.js`.
 
 ## Kitchen Code Board
 
@@ -78,8 +87,9 @@ A printable A3 poster for the kitchen, at `/kitchen`. It lists every number, wha
 ├── css/styles.css    design system, light (default) and dark
 ├── js/data.js        menu, add-ons, plans, custom-plate nutrition
 ├── js/app.js         UI, tray, builder, ordering, planner
+├── owner.html        owner dashboard (js/owner.js)
 ├── js/sound.js       Web Audio sound kit
-├── api/              Razorpay payment functions (Vercel)
+├── api/              payments, member accounts, owner API, Excel export (Vercel functions)
 └── sw.js             offline caching
 ```
 

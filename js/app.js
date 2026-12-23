@@ -471,7 +471,7 @@
         <p class="o-label">How</p>
         <div class="opts" data-okey="mode">${[['pickup', 'Pick up at counter'], ['dine', 'Eat at the cafe'], ['delivery', 'Home delivery']].map(([v, l]) => `<button class="opt ${v === ord.mode ? 'on' : ''}" data-val="${v}">${l}</button>`).join('')}</div>
         <label class="o-label" for="oBranch" id="oBranchLbl">${ord.mode === 'delivery' ? 'Nearest branch' : 'Branch'}</label>
-        <select class="o-input" id="oBranch">${branches.map(b => `<option ${b.gym === ord.branch ? 'selected' : ''}>${b.gym}</option>`).join('')}</select>
+        <select class="o-input" id="oBranch">${branches.map(b => `<option ${b.label === ord.branch ? 'selected' : ''}>${b.label}</option>`).join('')}</select>
         <div id="oAddrWrap" ${ord.mode === 'delivery' ? '' : 'hidden'}>
           <div class="o-deliv"><svg><use href="#i-scooter"/></svg><span><b>Free delivery within 1 km</b> of the branch. Further away? The cafe confirms the charge on WhatsApp.</span></div>
           <label class="o-label" for="oAddr">Delivery address</label>
@@ -495,7 +495,8 @@
   }
   /* ---------- order ahead via WhatsApp: delivery + payment ---------- */
   const WHEN = [0, 10, 15, 20, 30, 45];
-  const ord = Object.assign({ name: '', when: 20, mode: 'pickup', branch: branches[0].gym, addr: '', land: '', loc: '', pay: 'counter' }, store.get('hh-order', {}));
+  const ord = Object.assign({ name: '', when: 20, mode: 'pickup', branch: branches[0].label, addr: '', land: '', loc: '', pay: 'counter' }, store.get('hh-order', {}));
+  if (!branches.some(b => b.label === ord.branch)) ord.branch = (branches.find(b => b.gym === ord.branch) || branches[0]).label;
   const esc = v => String(v || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const payRef = () => { if (!ord.ref || ord.refAt < Date.now() - 3600e3) { ord.ref = 'HH-' + String(Math.floor(1000 + Math.random() * 9000)); ord.refAt = Date.now(); } return ord.ref; };
   const readyAt = () => new Date(Date.now() + ord.when * 60000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
@@ -1104,52 +1105,183 @@
   });
   $('#rules').innerHTML = planRules.map(r => `<li><svg><use href="#i-check"/></svg>${r}</li>`).join('');
 
-  function renderTracker() {
-    const t = store.get('hh-pass', null), el = $('#tracker');
-    if (!t) {
-      const today = new Date().toISOString().slice(0, 10);
+  /* ---------- member account (monthly pass holders only) ---------- */
+  const { passRules, passEligible } = window.HH;
+  const mem = { token: store.get('hh-mtoken', ''), data: null, pick: null, extras: [], busy: false, branch: store.get('hh-order', {}).branch || branches[0].label };
+  const api = async (a, body) => {
+    const r = await fetch('/api/member?a=' + a, { method: body ? 'POST' : 'GET', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', ...(mem.token ? { Authorization: 'Bearer ' + mem.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401 && a !== 'login') { mem.token = ''; store.set('hh-mtoken', ''); mem.data = null; }
+    if (!r.ok) throw Object.assign(new Error(j.error || 'Could not reach the cafe. Check your internet.'), { status: r.status });
+    return j;
+  };
+  const planLabel = id => (plans.find(p => p.id === id) || {}).name || id;
+  const dShort = ymd => new Date(ymd + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  const tShort = iso => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+  async function renderTracker() {
+    const el = $('#tracker');
+    if (!mem.token) {
       el.innerHTML = `
-        <h3>Track your pass</h3><p class="sub">Already subscribed? Keep count of your meals right here. Saved on this phone only.</p>
-        <div class="field"><label class="label" for="tp">Plan</label><select id="tp">${plans.map(p => `<option value="${p.id}">${p.name}</option>`).join('')}</select></div>
-        <div class="field"><label class="label" for="ts">Start date</label><input id="ts" type="date" value="${today}" max="${today}"></div>
-        <div class="field"><label class="label" for="tu">Meals already used</label><input id="tu" type="number" min="0" max="26" value="0" inputmode="numeric"></div>
-        <button class="btn primary block-w" id="startTrk" data-sfx="select">Start tracking</button>`;
-      $('#startTrk').onclick = () => {
-        store.set('hh-pass', { plan: $('#tp').value, start: $('#ts').value, used: Math.max(0, Math.min(26, +$('#tu').value || 0)) });
-        renderTracker(); toast('Pass tracker ready');
+        <div class="mem-head"><span class="mem-ic"><svg><use href="#i-pass"/></svg></span><div><h3>Member login</h3><p class="sub">For monthly pass members only. The cafe gives you your PIN when you buy a pass.</p></div></div>
+        <label class="o-label" for="mPhone">Phone number</label>
+        <input class="o-input" id="mPhone" inputmode="numeric" autocomplete="tel" maxlength="14" placeholder="10-digit mobile number" value="${store.get('hh-mphone', '')}">
+        <label class="o-label" for="mPin">4-digit PIN</label>
+        <input class="o-input pin" id="mPin" inputmode="numeric" type="password" maxlength="4" autocomplete="current-password" placeholder="••••">
+        <p class="mem-err" id="mErr" hidden></p>
+        <button class="btn primary block-w" id="mLogin" data-sfx="none" style="margin-top:14px"><svg><use href="#i-arrow"/></svg>Log in</button>
+        <p class="fine-note">No pass yet? Pick one above and the cafe will set up your account.</p>`;
+      const go = async () => {
+        const b = $('#mLogin'), e = $('#mErr'); e.hidden = true;
+        const phone = $('#mPhone').value.replace(/\D/g, '').slice(-10), pin = $('#mPin').value;
+        if (phone.length !== 10 || !/^\d{4}$/.test(pin)) { e.textContent = 'Enter your 10-digit number and 4-digit PIN.'; e.hidden = false; return; }
+        b.disabled = true; b.textContent = 'Checking…';
+        try {
+          const r = await api('login', { phone, pin });
+          mem.token = r.token; store.set('hh-mtoken', r.token); store.set('hh-mphone', phone);
+          SFX.play('reveal'); toast('Welcome, ' + r.member.name.split(' ')[0]); renderTracker();
+        } catch (er) { e.textContent = er.status === 503 ? 'Member login works on the live app (healthy-hub-cafe.vercel.app).' : er.message; e.hidden = false; b.disabled = false; b.innerHTML = '<svg><use href="#i-arrow"/></svg>Log in'; SFX.play('remove'); }
       };
+      $('#mLogin').onclick = go; $('#mPin').onkeydown = ev => { if (ev.key === 'Enter') go(); };
       return;
     }
-    const p = plans.find(x => x.id === t.plan) || plans[0];
-    const left = p.meals - t.used;
-    const start = new Date(t.start + 'T00:00'), exp = new Date(start); exp.setDate(exp.getDate() + p.days);
-    const daysLeft = Math.max(0, Math.ceil((exp - new Date()) / 864e5));
-    const C = 2 * Math.PI * 50, off = C - (left / p.meals) * C;
+    if (!mem.data) el.innerHTML = '<div class="mem-load"><span class="spin"></span>Loading your pass…</div>';
+    try { mem.data = await api('me'); } catch (er) { if (!mem.token) return renderTracker(); el.innerHTML = `<p class="mem-err">${er.message}</p><button class="btn ghost block-w" id="mRetry">Try again</button>`; $('#mRetry').onclick = renderTracker; return; }
+    const { member: m, meals: hist, due, usedToday } = mem.data;
+    const C = 2 * Math.PI * 50, off = C - (m.left / Math.max(1, m.mealsTotal)) * C;
+    const can = m.state === 'active' && !due && usedToday < passRules.perDay;
+    const why = m.state === 'expired' ? `Your pass ended on ${dShort(m.expires)}. Renew it at the counter.`
+      : m.state === 'used up' ? 'All meals on this pass are used. Renew it at the counter.'
+      : m.state === 'paused' ? 'This pass is paused. Please speak to the cafe.'
+      : due ? `Clear ₹${due} of unpaid extras at the counter to use your next pass meal.`
+      : usedToday >= passRules.perDay ? `You've had ${usedToday} pass meals today. See you tomorrow!` : '';
     el.innerHTML = `
-      <h3>${p.name}</h3><p class="sub">Saved on this phone only · the cafe's records are final.</p>
+      <div class="mem-head"><span class="mem-ic"><svg><use href="#i-pass"/></svg></span>
+        <div><h3>Hi, ${m.name.split(' ')[0]}</h3><p class="sub">${planLabel(m.plan)} · ${m.phone.replace(/(\d{5})(\d{5})/, '$1 $2')}</p></div>
+        <button class="mem-out" id="mOut">Log out</button></div>
       <div class="trk">
         <div class="trk-ring"><svg viewBox="0 0 118 118"><defs><linearGradient id="trkGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E9C3D"/><stop offset="1" stop-color="#1D4A2D"/></linearGradient></defs>
           <circle class="bg" cx="59" cy="59" r="50"/><circle class="fg" cx="59" cy="59" r="50" stroke-dasharray="${C}" stroke-dashoffset="${C}"/></svg>
-          <div><b id="trkLeft">${left}</b><small>meals left</small></div></div>
+          <div><b>${m.left}</b><small>meals left</small></div></div>
         <div class="trk-info">
-          <div><span>Used</span><b>${t.used} / ${p.meals}</b></div>
-          <div><span>Days left</span><b>${daysLeft}</b></div>
-          <div><span>Expires</span><b>${exp.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</b></div>
+          <div><span>Used</span><b>${m.mealsUsed} / ${m.mealsTotal}</b></div>
+          <div><span>Days left</span><b>${Math.max(0, m.daysLeft)}</b></div>
+          <div><span>Expires</span><b>${dShort(m.expires)}</b></div>
         </div>
       </div>
-      <div class="trk-actions">
-        <button class="btn primary" id="logMeal" data-sfx="none" ${left <= 0 ? 'disabled' : ''}><svg><use href="#i-plus"/></svg>Log a meal</button>
-        <button class="btn ghost" id="undoMeal" ${t.used <= 0 ? 'disabled' : ''}>Undo</button>
-        <button class="btn ghost" id="resetTrk" style="flex:.6">Reset</button>
-      </div>`;
+      <div class="mem-state ${m.state === 'active' ? '' : 'bad'}"><i></i>${m.state === 'active' ? `Active · ${usedToday} of ${passRules.perDay} pass meals used today` : m.state[0].toUpperCase() + m.state.slice(1)}</div>
+      ${why ? `<p class="mem-why">${why}</p>` : ''}
+      <button class="btn primary block-w" id="mUse" data-sfx="open" ${can ? '' : 'disabled'}><svg><use href="#i-menu"/></svg>Use a pass meal</button>
+      <p class="fine-note">Each pass meal covers one dish with up to ${passRules.proteinCap} g of protein. Add-ons, extra protein and drinks are paid right away.</p>
+      ${hist.length ? `<p class="o-label">Your pass meals</p><div class="mem-hist">${hist.slice(0, 12).map(x => `
+        <div class="mh ${x.undone ? 'undone' : ''}"><span class="n">${pad(x.n)}</span><div><b>${x.dish}</b><small>${tShort(x.t)} · meal ${x.no} of ${x.of}${x.extrasAmt ? ` · extras ₹${x.extrasAmt} <em class="${x.extrasStatus === 'due' ? 'due' : 'ok'}">${x.extrasStatus === 'due' ? 'DUE' : 'paid'}</em>` : ''}${x.undone ? ' · cancelled' : ''}</small></div></div>`).join('')}</div>` : ''}`;
     requestAnimationFrame(() => setTimeout(() => { const fg = $('.trk-ring .fg', el); if (fg) fg.style.strokeDashoffset = off; }, 80));
-    $('#logMeal').onclick = () => { t.used = Math.min(p.meals, t.used + 1); store.set('hh-pass', t); SFX.play('add'); renderTracker(); toast(`Meal logged · ${p.meals - t.used} left`); };
-    $('#undoMeal').onclick = () => { t.used = Math.max(0, t.used - 1); store.set('hh-pass', t); renderTracker(); };
-    $('#resetTrk').onclick = e => {
-      const b = e.currentTarget;
-      if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = 'Sure?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = 'Reset'; } }, 2500); return; }
-      try { localStorage.removeItem('hh-pass'); } catch (err) {} renderTracker(); toast('Tracker reset');
+    $('#mOut').onclick = () => { mem.token = ''; mem.data = null; store.set('hh-mtoken', ''); renderTracker(); toast('Logged out'); };
+    $('#mUse').onclick = () => openPassPick();
+  }
+
+  function openPassPick() {
+    const m = mem.data.member; mem.pick = null; mem.extras = [];
+    const ok = meals.filter(x => passEligible(m.plan, x));
+    const body = $('#memberBody');
+    body.innerHTML = `
+      <div class="tray-head mem-sh"><h2 id="memberTitle">Use a pass meal</h2><button class="x" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+      <p class="lede small">${planLabel(m.plan)} · <b>${m.left} left</b>. Pick one dish — up to ${passRules.proteinCap} g of protein is covered.</p>
+      <div class="search mini"><svg><use href="#i-search"/></svg><input id="mSearch" placeholder="Search or type the dish number" autocomplete="off"></div>
+      <div class="mp-list" id="mpList">${ok.map(x => `
+        <button class="mp" data-mp="${x.n}" data-sfx="select"><img src="${x.img}" alt="" loading="lazy"><span class="n">${pad(x.n)}</span>
+          <div><b>${x.dish}</b><small>${x.pg} g protein · ${x.kcal} kcal</small></div><span class="tick"><svg><use href="#i-check"/></svg></span></button>`).join('')}</div>
+      <div id="mpRest"></div>`;
+    openSheet($('#memberSheet'));
+    $('#mSearch').oninput = e => {
+      const q = e.target.value.trim().toLowerCase().replace(/^#|^no\.?\s*/, '');
+      $$('.mp', body).forEach(b => { const x = meals.find(y => y.n === +b.dataset.mp); b.hidden = !!q && !(/^\d+$/.test(q) ? String(x.n) === String(+q) : x.dish.toLowerCase().includes(q)); });
     };
+    body.onclick = e => {
+      if (e.target.closest('[data-close]')) return closeSheet();
+      const b = e.target.closest('[data-mp]');
+      if (b) { mem.pick = +b.dataset.mp; $$('.mp', body).forEach(x => x.classList.toggle('on', x === b)); renderPassRest(); setTimeout(() => $('#mpRest').scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return; }
+      const ex = e.target.closest('[data-ex]');
+      if (ex) { const id = ex.dataset.ex; mem.extras = mem.extras.includes(id) ? mem.extras.filter(x => x !== id) : [...mem.extras, id].slice(0, 8); ex.classList.toggle('on'); renderPassTotal(); return; }
+      if (e.target.closest('#mConfirm')) confirmPass(e.target.closest('#mConfirm'));
+    };
+  }
+  const extraOpts = () => [...addons.map(a => ({ id: a.id, name: a.name, sub: a.qty, price: a.price, img: a.img, veg: a.veg })),
+    ...meals.filter(x => x.cat === 'drinks').map(x => ({ id: String(x.n), name: x.dish, sub: 'Drink / bite', price: x.price, img: x.img, veg: true }))];
+  const extrasAmt = () => mem.extras.reduce((s, id) => s + ((extraOpts().find(o => o.id === id) || {}).price || 0), 0);
+  function renderPassRest() {
+    const x = meals.find(y => y.n === mem.pick), m = mem.data.member;
+    const opts = extraOpts().filter(o => m.plan === 'nonveg' || o.veg);
+    $('#mpRest').innerHTML = `
+      <div class="mp-chosen"><img src="${x.img}" alt=""><div><small>Pass meal ${m.mealsUsed + 1} of ${m.mealsTotal}</small><b>No. ${pad(x.n)} · ${x.dish}</b><span class="cov"><svg><use href="#i-check"/></svg>Covered by your pass</span></div></div>
+      <p class="o-label">Extras — paid now <span class="opt">optional</span></p>
+      <div class="aps mp-ex">${opts.map(o => `<button class="ap" data-ex="${o.id}" data-sfx="toggle"><img src="${o.img}" alt=""><div><b>${o.name}</b><small>${o.sub} · +${inr(o.price)}</small></div><span class="tick"><svg><use href="#i-check"/></svg></span></button>`).join('')}</div>
+      <label class="o-label" for="mBranch">Branch</label>
+      <select class="o-input" id="mBranch">${branches.map(b => `<option ${b.label === mem.branch ? 'selected' : ''}>${b.label}</option>`).join('')}</select>
+      <div class="mp-total" id="mpTotal"></div>`;
+    $('#mBranch').onchange = e => { mem.branch = e.target.value; };
+    renderPassTotal();
+  }
+  function renderPassTotal() {
+    const amt = extrasAmt(), gw = mem.data.gateway;
+    $('#mpTotal').innerHTML = `
+      <div class="totals-row"><span>Pass meal</span><strong>₹0</strong></div>
+      <div class="totals-row"><span>Extras</span><strong>${inr(amt)}</strong></div>
+      <button class="btn ${amt ? 'terra' : 'primary'} block-w" id="mConfirm" data-sfx="none">${amt ? (gw ? `<svg><use href="#i-bolt"/></svg>Pay ${inr(amt)} &amp; confirm` : `<svg><use href="#i-check"/></svg>Confirm · pay ${inr(amt)} at counter`) : '<svg><use href="#i-check"/></svg>Confirm pass meal'}</button>
+      <p class="note">${amt && !gw ? `The kitchen collects ${inr(amt)} before serving. Your next pass meal unlocks once it's paid.` : 'Your meal count updates the moment you confirm. Then send the order to the kitchen on WhatsApp.'}</p>`;
+  }
+  async function confirmPass(btn) {
+    if (mem.busy || !mem.pick) return;
+    mem.busy = true; const html = btn.innerHTML; btn.disabled = true; btn.textContent = 'Confirming…';
+    const req = { n: mem.pick, extras: mem.extras, branch: mem.branch, ref: payRef() };
+    const done = () => { mem.busy = false; if (btn.isConnected) { btn.disabled = false; btn.innerHTML = html; } };
+    try {
+      const amt = extrasAmt();
+      if (amt && mem.data.gateway) {
+        const o = await api('extras-order', req);
+        await loadRzp();
+        const m = mem.data.member;
+        new window.Razorpay({
+          key: o.key, order_id: o.orderId, amount: o.amount, currency: 'INR', name: 'The Healthy Hub Cafe', description: 'Pass meal extras',
+          image: location.origin + '/assets/brand/icon-192.png', prefill: { name: m.name, contact: '+91' + m.phone }, theme: { color: '#1D4A2D' },
+          handler: async resp => {
+            try { const r = await api('redeem', { ...req, payment: { orderId: resp.razorpay_order_id, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature } }); passDone(r); }
+            catch (er) { toast(er.message, false); done(); }
+          },
+          modal: { ondismiss: () => { toast('Payment cancelled — your pass meal was not used', false); done(); } },
+        }).open();
+        return;
+      }
+      passDone(await api('redeem', req));
+    } catch (er) { toast(er.message, false); SFX.play('remove'); done(); }
+  }
+  function passDone(r) {
+    mem.busy = false;
+    const row = r.meal, m = r.member;
+    const ex = row.extras || [];
+    const msg = [
+      `*PASS MEAL* \u2705 verified by app`,
+      `Member: *${m.name}* (${m.phone})`,
+      `${planLabel(m.plan)} \u00b7 meal *${row.no} of ${row.of}* \u00b7 ${m.left} left`,
+      ``,
+      `*No. ${pad(row.n)} \u00b7 ${row.dish}*`,
+      ...(ex.length ? [`Extras: ${ex.map(e => `${e.name} (${inr(e.price)})`).join(', ')}`,
+        row.extrasStatus === 'paid-online' ? `Extras: *PAID ${inr(row.extrasAmt)} online* \u2705 ${row.payId}` : `Extras: *NOT PAID \u2014 collect ${inr(row.extrasAmt)} before serving*`] : []),
+      `Branch: ${row.branch}`,
+      `Pass ID: ${row.id}`,
+    ].join('\n');
+    const url = waUrl(msg);
+    $('#memberBody').innerHTML = `
+      <div class="tray-head mem-sh"><h2 id="memberTitle">Pass meal confirmed</h2><button class="x" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+      <div class="paid mem-done"><div class="gw-tick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="m15 27 7 7 15-16"/></svg></div>
+        <h3>Meal ${row.no} of ${row.of}</h3><p><b>No. ${pad(row.n)} · ${row.dish}</b><br>${m.left} meals left on your pass</p>
+        ${row.extrasAmt ? `<p class="mem-x ${row.extrasStatus === 'due' ? 'due' : ''}">Extras ${inr(row.extrasAmt)} · ${row.extrasStatus === 'due' ? 'pay at the counter' : 'paid'}</p>` : ''}
+        <a class="btn wa block-w" id="mSend" href="${url}" target="_blank" rel="noopener" data-sfx="none"><svg><use href="#i-wa"/></svg>Send to kitchen</a>
+        <p class="note">WhatsApp opens with your pass meal ready — just tap Send.</p></div>`;
+    SFX.play('reveal');
+    mem.data = null; renderTracker();
+    setTimeout(() => { if ($('#mSend') && $('#memberSheet').classList.contains('on')) location.href = url; }, 1800);
   }
 
   /* ---------- info ---------- */
@@ -1157,8 +1289,9 @@
   $('#promise').innerHTML = promise.map(([b, s], i) => `<div><span class="pi"><svg><use href="#${pIcons[i]}"/></svg></span><b>${b}</b><small>${s}</small></div>`).join('');
   $('#branches').innerHTML = branches.map(b => `
     <a class="branch" target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(b.gym + ' ' + b.area + ' Pune')}">
-      <span class="bn">${b.n}</span><div><b>${b.gym}</b><small>${b.area}</small></div><svg><use href="#i-pin"/></svg></a>`).join('');
+      <span class="bn">${b.n}</span><div><b>${b.name} <em class="b-gym">(${b.gym})</em></b><small>${b.area}</small></div><svg><use href="#i-pin"/></svg></a>`).join('');
   $('#waLink').href = waUrl('Hi Healthy Hub Cafe!');
+  $('#waLink2').href = `https://wa.me/${contact.whatsapp2}?text=${encodeURIComponent('Hi Healthy Hub Cafe!')}`;
   $('#waCustom').href = waUrl('Hi Healthy Hub Cafe! I\'d like a customised meal plan. My goal: ');
   $('#waDelivery').href = waUrl('Hi Healthy Hub Cafe! I\'d like to order for home delivery.');
   $('#igLink').href = `https://www.instagram.com/${contact.instagram}/`;

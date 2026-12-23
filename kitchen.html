@@ -78,7 +78,7 @@
 <script>
   const {categories, meals, addons, RICE} = HH;
   const pad = n => String(n).padStart(2,'0');
-  const titles = {paneer:'Paneer Specials', chicken:'Chicken Specials', soya:'Soya Specials', salads:'Fresh Salads', drinks:'Sips & Bites'};
+  const titles = {paneer:'Paneer Specials', chicken:'Chicken Specials', soya:'Soya Specials', tofu:'Tofu Specials', egg:'Egg Specials', fish:'Fish Specials', salads:'Fresh Salads', drinks:'Sips & Bites'};
   document.getElementById('grid').innerHTML = categories.slice(1).map(c => `
     <div class="col"><h2>${titles[c.id]}</h2>${meals.filter(m => m.cat === c.id).map(m => `
       <div class="item"><div class="num ${m.veg ? '' : 'nv'}">${pad(m.n)}</div>

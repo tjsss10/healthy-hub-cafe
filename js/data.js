@@ -11,6 +11,9 @@ window.HH = (() => {
     { id: 'paneer',   label: 'Paneer',     icon: 'cube' },
     { id: 'chicken',  label: 'Chicken',    icon: 'flame' },
     { id: 'soya',     label: 'Soya',       icon: 'leaf' },
+    { id: 'tofu',     label: 'Tofu',       icon: 'cube' },
+    { id: 'egg',      label: 'Egg',        icon: 'egg' },
+    { id: 'fish',     label: 'Fish',       icon: 'fish' },
     { id: 'salads',   label: 'Salads',     icon: 'bowl' },
     { id: 'drinks',   label: 'Sips & Bites', icon: 'cup' },
   ];
@@ -126,7 +129,95 @@ window.HH = (() => {
       img: F + 'banana-shake.webp', desc: 'Fresh bananas blended with chilled milk.', build: ['Banana', 'Chilled milk'], tags: ['Post-workout'] },
     { n: 25, dish: 'Peanut Butter Bread', cat: 'drinks', veg: true, price: 35,
       img: F + 'pb-bread.webp', desc: 'Brown bread with natural peanut butter.', build: ['Brown bread', 'Natural peanut butter'] },
+
+    // ---------- FISH SPECIALS (not part of the monthly pass) ----------
+    { n: 26, dish: 'Fish Meal', cat: 'fish', veg: false, price: 270, pg: 200,
+      kcal: 455, p: 36, c: 49, f: 12, img: F + 'fish-meal.webp',
+      desc: 'Grilled basa fish with steamed rice and sautéed vegetables, in your choice of seasoning.',
+      build: ['Basa fish 200 g (raw weight)', 'Rice 150 g (cooked)', 'Sautéed veggies 100 g'],
+      choose: { label: 'Seasoning', options: ['Tikka', 'Grilled', 'Peri Peri', 'Barbeque', 'Cajun'] }, tags: ['High protein', 'Omega-3'] },
+    { n: 27, dish: 'Fish Salad', cat: 'fish', veg: false, price: 250, pg: 200,
+      kcal: 260, p: 32, c: 7, f: 11, img: F + 'fish-salad.webp',
+      desc: 'Grilled basa fish on fresh greens and crunchy vegetables with your choice of dressing.',
+      build: ['Basa fish 200 g (raw weight)', 'Lettuce & red cabbage', 'Cucumber, carrot, bell pepper, onion, cherry tomato'],
+      choose: { label: 'Dressing', options: ['Tikka', 'Grilled', 'Peri Peri', 'Barbeque', 'Cajun'] }, tags: ['Fat loss', 'Low carb'] },
+
+    // ---------- TOFU SPECIALS ----------
+    { n: 28, dish: 'Tofu Meal', cat: 'tofu', veg: true, price: 160, pg: 200,
+      kcal: 590, p: 41, c: 55, f: 23, img: F + 'tofu-meal.webp',
+      desc: 'Grilled firm tofu cubes with spices, steamed rice and sautéed seasonal vegetables.',
+      build: ['Tofu 200 g', 'Rice 150 g (cooked)', 'Sautéed veggies 100 g'], tags: ['High protein', 'Vegan'] },
+    { n: 29, dish: 'Tofu Gravy Meal', cat: 'tofu', veg: true, price: 170, pg: 150,
+      kcal: 550, p: 34, c: 60, f: 19, img: F + 'tofu-gravy.webp',
+      desc: 'Firm tofu in a tomato-based gravy with traditional spices, rice and sautéed vegetables.',
+      build: ['Tofu 150 g in gravy', 'Rice 150 g (cooked)', 'Sautéed veggies 100 g'], tags: ['Comfort'] },
+    { n: 30, dish: 'Tofu Bhurji with Rice', cat: 'tofu', veg: true, price: 100, pg: 100,
+      kcal: 340, p: 20, c: 34, f: 14, img: F + 'tofu-bhurji-rice.webp',
+      desc: 'Spiced tofu bhurji with onion, tomato and aromatic spices, with steamed rice.',
+      build: ['Tofu 100 g', 'Rice 100 g (cooked)'], tags: ['Light', 'Value'] },
+    { n: 31, dish: 'Tofu Bhurji with Dosa', cat: 'tofu', veg: true, price: 110, pg: 100,
+      kcal: 490, p: 23, c: 56, f: 19, img: F + 'tofu-bhurji-dosa.webp',
+      desc: 'Spiced tofu bhurji with onion, tomato and spices, served with two medium dosas.',
+      build: ['Tofu 100 g', '2 medium dosa'], tags: ['Value'] },
+    { n: 32, dish: 'Tofu Salad', cat: 'tofu', veg: true, price: 130, pg: 150,
+      kcal: 230, p: 17, c: 10, f: 14, img: F + 'tofu-salad.webp',
+      desc: 'Fresh tofu over crisp lettuce and red cabbage — a light, protein-rich bowl.',
+      build: ['Tofu 150 g', 'Lettuce & red cabbage'],
+      choose: { label: 'Dressing', options: ['Tikka', 'Grilled', 'Peri Peri', 'Barbeque', 'Cajun'] }, tags: ['Fat loss', 'Vegan'] },
+
+    // ---------- EGG SPECIALS ----------
+    { n: 33, dish: 'Egg Meal', cat: 'egg', veg: false, price: 160, pg: 200,
+      kcal: 560, p: 31, c: 51, f: 25, img: F + 'egg-meal.webp',
+      desc: 'Four boiled eggs with steamed rice and sautéed seasonal vegetables.',
+      build: ['4 boiled eggs', 'Rice 150 g (cooked)', 'Sautéed veggies 100 g'], tags: ['Balanced'] },
+    { n: 34, dish: 'Egg Gravy Meal', cat: 'egg', veg: false, price: 170, pg: 200,
+      kcal: 610, p: 32, c: 60, f: 26, img: F + 'egg-gravy.webp',
+      desc: 'Four eggs simmered in a tomato-based gravy with traditional spices, rice and vegetables.',
+      build: ['4 eggs in gravy', 'Rice 150 g (cooked)', 'Sautéed veggies 100 g'], tags: ['Bulking'] },
+    { n: 35, dish: 'Egg Bhurji with Rice', cat: 'egg', veg: false, price: 120, pg: 100,
+      kcal: 340, p: 16, c: 40, f: 15, img: F + 'egg-bhurji-rice.webp',
+      desc: 'Scrambled eggs with onion, tomato and simple spices, with steamed rice.',
+      build: ['2 eggs', 'Rice 100 g (cooked)'], tags: ['Light'] },
+    { n: 36, dish: 'Egg Bhurji with Dosa', cat: 'egg', veg: false, price: 130, pg: 100,
+      kcal: 450, p: 20, c: 50, f: 20, img: F + 'egg-bhurji-dosa.webp',
+      desc: 'Scrambled eggs with onion, tomato and spices, with two soft golden dosas.',
+      build: ['2 eggs', '2 medium dosa'], tags: ['Light'] },
+    { n: 37, dish: 'Plain Omelette with Salad', cat: 'egg', veg: false, price: 99, pg: 100,
+      kcal: 215, p: 14, c: 6, f: 15, img: F + 'plain-omelette.webp',
+      desc: 'Fluffy two-egg omelette with simple spices and a fresh salad.',
+      build: ['2 eggs', 'Fresh salad 100 g'], tags: ['Low carb'] },
+    { n: 38, dish: 'Masala Omelette with Salad', cat: 'egg', veg: false, price: 99, pg: 100,
+      kcal: 220, p: 14, c: 7, f: 15, img: F + 'masala-omelette.webp',
+      desc: 'Two-egg omelette with a blend of Indian spices and a fresh salad.',
+      build: ['2 eggs', 'Fresh salad 100 g'], tags: ['Low carb'] },
+    { n: 39, dish: 'Sunny Side Up with Salad', cat: 'egg', veg: false, price: 99, pg: 100,
+      kcal: 220, p: 14, c: 8, f: 15, img: F + 'sunny-side-up.webp',
+      desc: 'Two sunny side up eggs with a fresh salad.',
+      build: ['2 eggs', 'Fresh salad 100 g'], tags: ['Low carb'] },
+    { n: 40, dish: 'Papeta Par Eeda', cat: 'egg', veg: false, price: 120, pg: 200,
+      kcal: 440, p: 28, c: 30, f: 22, img: F + 'papeta-par-eeda.webp',
+      desc: 'Traditional spiced scrambled eggs with potatoes, served with a fresh salad.',
+      build: ['4 eggs', 'Potato 100 g', 'Fresh salad 100 g'], tags: ['Classic'] },
+    { n: 41, dish: 'Plain Boiled Eggs', cat: 'egg', veg: false, price: 99, pg: 200,
+      kcal: 280, p: 24, c: 10, f: 16, img: F + 'boiled-eggs.webp',
+      desc: 'Four boiled eggs with a fresh salad. Extra egg ₹20 each.',
+      build: ['4 boiled eggs', 'Fresh salad 100 g'], tags: ['Fat loss', 'Low carb'] },
+    { n: 42, dish: 'Masala Boiled Eggs', cat: 'egg', veg: false, price: 110, pg: 200,
+      kcal: 360, p: 24, c: 16, f: 22, img: F + 'masala-boiled-eggs.webp',
+      desc: 'Four boiled eggs tossed in onion-tomato masala, with a fresh salad. Extra egg ₹20 each.',
+      build: ['4 boiled eggs', 'Onion-tomato masala 50 g', 'Fresh salad 100 g'], tags: ['Low carb'] },
+    { n: 43, dish: 'Vegetable Omelette', cat: 'egg', veg: false, price: 110, pg: 100,
+      kcal: 240, p: 18, c: 6, f: 16, img: F + 'veg-omelette.webp',
+      desc: 'Two-egg omelette with fresh vegetables and herbs, served with a fresh salad.',
+      build: ['2 eggs', 'Mixed vegetables 75 g', 'Fresh salad 100 g'], tags: ['Low carb'] },
+    { n: 44, dish: 'Bread Omelette', cat: 'egg', veg: false, price: 99, pg: 100,
+      kcal: 310, p: 16, c: 30, f: 14, img: F + 'bread-omelette.webp',
+      desc: 'Classic bread omelette with eggs, vegetables and herbs, with a fresh salad.',
+      build: ['2 eggs', '2 bread slices', 'Mixed vegetables 50 g', 'Fresh salad 100 g'], tags: ['Classic'] },
   ];
+
+  // pg = grams of the main protein on the plate (a pass meal covers up to 200 g)
+  meals.forEach(m => { if (m.pg == null && m.cat !== 'drinks') { const g = (m.build[0] || '').match(/(\d+)\s*g/); m.pg = g ? +g[1] : 200; } });
 
   // Name shown = the exact name from the cafe's printed menu; sub = a short plate summary
   meals.forEach(m => { m.code = m.dish; m.sub = m.cat === 'drinks' ? m.desc : m.build.slice(0, 2).join(' · '); });
@@ -151,18 +242,31 @@ window.HH = (() => {
       note: 'Fish meals and fish items are excluded.' },
   ];
 
+  /* Monthly pass rules the server enforces (api/member.js). Change them here. */
+  const passRules = {
+    proteinCap: 200,     // a pass meal covers one dish with up to 200 g of protein
+    perOrder: 1,         // one pass meal per order
+    perDay: 2,           // at most 2 pass meals a day
+    excludeCats: ['fish', 'drinks'],
+  };
+  // Can this plan use this dish as a pass meal?
+  const passEligible = (planId, m) => !!m && !passRules.excludeCats.includes(m.cat) && (planId === 'nonveg' || m.veg) && (m.pg || 0) <= passRules.proteinCap;
+
   const planRules = [
-    'Any one eligible menu item counts as one meal.',
-    'Add-ons must be ordered with a dish and are charged separately.',
+    'Any one eligible menu item counts as one meal — up to 200 g of protein per meal.',
+    'One pass meal per order, at most 2 a day. Members log in with their phone and PIN.',
+    'Add-ons, extra protein and drinks are paid right away, before the meal is served.',
     'Meals expire after 50 days.',
     'Nutritional values are approximate.',
   ];
 
   const branches = [
-    { n: '01', gym: 'Velox Fitness', area: 'Amanora Park Town, Hadapsar' },
-    { n: '02', gym: 'Gym World Fitness', area: 'Shewalevadi' },
-    { n: '03', gym: 'Rockfold Fitness', area: 'Kharadi' },
+    { n: '01', name: 'Amanora', gym: 'Velox Fitness', area: 'Amanora Park Town, Hadapsar' },
+    { n: '02', name: 'Shewalevadi', gym: 'Gym World Fitness', area: 'Shewalevadi' },
+    { n: '03', name: 'Kharadi', gym: 'Rockfold Fitness', area: 'Kharadi' },
   ];
+  // Branch name with the gym in brackets, e.g. "Amanora (Velox Fitness)"
+  branches.forEach(b => { b.label = `${b.name} (${b.gym})`; });
 
   const promise = [
     ['Fresh, high-quality produce', 'Every bowl starts with fresh ingredients.'],
@@ -217,6 +321,8 @@ window.HH = (() => {
   const contact = {
     whatsapp: '918530396501',
     phoneDisplay: '85303 96501',
+    whatsapp2: '918600701393',
+    phone2Display: '86007 01393',
     instagram: 'thehealthyhubcafe',
     delivery: 'Free home delivery within a 1 km radius.',
     // The cafe's UPI ID (from their Paytm QR). Every order-ahead is paid here first.
@@ -227,5 +333,5 @@ window.HH = (() => {
     upiQr: 'upi://pay?pa=paytm.s3x1kqs@pty&pn=Paytm&tn=Verified Paytm Account',
   };
 
-  return { categories, meals, addons, plans, planRules, branches, promise, contact, RICE, custom, notes };
+  return { categories, meals, addons, plans, planRules, passRules, passEligible, branches, promise, contact, RICE, custom, notes };
 })();

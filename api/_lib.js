@@ -70,4 +70,4 @@ function validSignature(orderId, paymentId, signature) {
 
 const send = (res, code, obj) => { res.setHeader('Cache-Control', 'no-store'); res.status(code).json(obj); };
 
-module.exports = { KEY_ID, enabled, priceOf, rzp, validSignature, send };
+module.exports = { KEY_ID, enabled, priceOf, rzp, validSignature, send, menu };
