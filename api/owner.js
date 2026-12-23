@@ -26,7 +26,16 @@ module.exports = async (req, res) => {
   try {
     if (a === 'login') {
       if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
-      if (!auth.ownerPasswordOk(body.password)) { await new Promise(r => setTimeout(r, 700)); return send(res, 401, { error: 'Wrong password.' }); }
+      // 5 wrong passwords lock owner login for 15 minutes (stops password guessing)
+      const d0 = await db.load({ fresh: true });
+      const lock = d0.ownerLock || {};
+      if (lock.until && lock.until > Date.now()) return send(res, 429, { error: `Too many wrong passwords. Try again in ${Math.ceil((lock.until - Date.now()) / 60000)} minutes.` });
+      if (!auth.ownerPasswordOk(body.password)) {
+        await db.update(d => { const l = d.ownerLock || { fails: 0 }; l.fails = (l.fails || 0) + 1; if (l.fails >= 5) { l.until = Date.now() + 15 * 60e3; l.fails = 0; } d.ownerLock = l; audit(d, 'owner login failed'); });
+        await new Promise(r => setTimeout(r, 700));
+        return send(res, 401, { error: 'Wrong password.' });
+      }
+      if (lock.fails || lock.until) await db.update(d => { d.ownerLock = { fails: 0, until: 0 }; });
       return send(res, 200, { token: auth.sign({ r: 'o', id: 'owner' }, 30) });
     }
     const who = auth.bearer(req);
