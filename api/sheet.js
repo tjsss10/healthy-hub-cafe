@@ -12,7 +12,7 @@ const fmtDT = iso => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata'
 const dateOnly = ymd => { if (!ymd) return null; const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
 const istParts = iso => { const s = new Date(new Date(iso).getTime() + 5.5 * 3600e3).toISOString(); return { day: s.slice(0, 10), time: s.slice(11, 16) }; };
 
-function build(d) {
+function build(d, orders = []) {
   const H = menu();
   const planName = id => (H.plans.find(p => p.id === id) || {}).name || id;
   const order = { active: 0, 'used up': 1, expired: 2, paused: 3 };
@@ -20,27 +20,35 @@ function build(d) {
     .sort((a, b) => (order[a.state] - order[b.state]) || (a.daysLeft - b.daysLeft) || a.name.localeCompare(b.name));
   const meals = d.meals.filter(x => !x.undone).slice().sort((a, b) => b.t.localeCompare(a.t));
   const renewals = d.renewals.slice().sort((a, b) => b.t.localeCompare(a.t));
+  const ords = orders.slice().sort((a, b) => b.t.localeCompare(a.t));
   const byDay = {};
-  for (const x of meals) { const k = x.day; (byDay[k] = byDay[k] || { meals: 0, people: new Set(), extras: 0 }); byDay[k].meals++; byDay[k].people.add(x.phone); byDay[k].extras += x.extrasAmt || 0; }
-  const daily = Object.keys(byDay).sort().reverse().slice(0, 120).map(k => ({ day: k, meals: byDay[k].meals, people: byDay[k].people.size, extras: byDay[k].extras }));
+  const dayRow = k => (byDay[k] = byDay[k] || { orders: 0, sales: 0, meals: 0, people: new Set(), extras: 0 });
+  for (const x of meals) { const r = dayRow(x.day); r.meals++; r.people.add(x.phone); r.extras += x.extrasAmt || 0; }
+  for (const o of ords) { const r = dayRow(o.day); r.orders++; r.sales += o.total || 0; }
+  const daily = Object.keys(byDay).sort().reverse().slice(0, 120).map(k => ({ day: k, ...byDay[k], people: byDay[k].people.size }));
+  const payTxt = { online: 'Paid online ✓', upi: 'UPI (check Paytm)', counter: 'Pay at counter' };
   return {
-    planName, members, meals, renewals, daily,
+    planName, members, meals, renewals, daily, ords,
     tables: {
       members: { head: ['Name', 'Phone', 'Plan', 'Status', 'Meals left', 'Used', 'Total', 'Start', 'Expires', 'Days left', 'Branch', 'Paid (₹)'],
         rows: members.map(m => [m.name, m.phone, planName(m.plan), m.state[0].toUpperCase() + m.state.slice(1), m.left, m.mealsUsed, m.mealsTotal, dateOnly(m.start), dateOnly(m.expires), m.daysLeft, m.branch || '', m.paid || 0]) },
       meals: { head: ['Date', 'Time', 'Name', 'Phone', 'Plan', 'Meal', 'Dish No.', 'Dish', 'Protein (g)', 'Extras', 'Extras (₹)', 'Extras paid', 'Branch', 'Logged by'],
         rows: meals.map(x => { const t = istParts(x.t); return [dateOnly(t.day), t.time, x.name, x.phone, planName(x.plan), `${x.no} of ${x.of}`, x.n, x.dish, x.pg || '', (x.extras || []).map(e => e.name).join(', '), x.extrasAmt || 0,
-          ({ none: '—', due: 'DUE', 'paid-online': 'Paid online', 'paid-counter': 'Paid at counter' })[x.extrasStatus] || x.extrasStatus, x.branch || '', x.by === 'counter' ? 'Counter' : 'Member app']; }) },
+          ({ none: '—', due: 'DUE', 'upi-claimed': 'UPI (check Paytm)', 'paid-online': 'Paid online', 'paid-counter': 'Received' })[x.extrasStatus] || x.extrasStatus, x.branch || '', x.by === 'counter' ? 'Counter' : 'Member app']; }) },
       renewals: { head: ['Date', 'Name', 'Phone', 'Plan', 'Type', 'Meals', 'Carried over', 'Paid (₹)', 'Start', 'Expires'],
         rows: renewals.map(r => [dateOnly(istParts(r.t).day), r.name, r.phone, planName(r.plan), r.kind === 'new' ? 'New' : 'Renewal', r.meals, r.carried || 0, r.paid || 0, dateOnly(r.start), dateOnly(r.expires)]) },
-      daily: { head: ['Date', 'Pass meals', 'Members served', 'Extras (₹)'], rows: daily.map(x => [dateOnly(x.day), x.meals, x.people, x.extras]) },
+      orders: { head: ['Date', 'Time', 'Ref', 'Name', 'Items', 'Qty', 'Total (₹)', 'Payment', 'Money received', 'Branch', 'Type'],
+        rows: ords.map(o => { const t = istParts(o.t); return [dateOnly(t.day), t.time, o.ref, o.name,
+          o.items.map(i => `${i.n === 'C' ? '' : '#' + i.n + ' '}${i.name} ×${i.qty}${i.addons ? ' + ' + i.addons : ''}`).join('; '), o.qty, o.total,
+          payTxt[o.pay] || o.pay, o.status === 'paid' ? 'Yes' : 'Not yet', o.branch || '', ({ pickup: 'Pick up', dine: 'Dine in', delivery: 'Delivery' })[o.mode] || o.mode]; }) },
+      daily: { head: ['Date', 'Orders', 'Order sales (₹)', 'Pass meals', 'Members served', 'Extras (₹)'], rows: daily.map(x => [dateOnly(x.day), x.orders, x.sales, x.meals, x.people, x.extras]) },
     },
   };
 }
 
-async function xlsx(d) {
+async function xlsx(d, orders = []) {
   const ExcelJS = require('exceljs');
-  const B = build(d);
+  const B = build(d, orders);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'The Healthy Hub Cafe app'; wb.created = new Date();
   const font = { name: 'Calibri', size: 11, color: { argb: 'FF1F2A22' } };
@@ -56,7 +64,10 @@ async function xlsx(d) {
   o.getCell('B3').font = { ...font, italic: true, color: { argb: 'FF6B746C' } };
   const month = P.today().slice(0, 7);
   const act = B.members.filter(m => m.state === 'active');
+  const today = P.today();
   const kpis = [
+    ['Orders today', B.ords.filter(o => o.day === today).length], ['Order sales today (₹)', B.ords.filter(o => o.day === today).reduce((s, o) => s + o.total, 0)],
+    ['Orders this month', B.ords.filter(o => o.day.startsWith(month)).length], ['Order sales this month (₹)', B.ords.filter(o => o.day.startsWith(month)).reduce((s, o) => s + o.total, 0)],
     ['Active members', act.length], ['Pass meals this month', B.meals.filter(x => x.day.startsWith(month)).length],
     ['Pass meals today', B.meals.filter(x => x.day === P.today()).length], ['Meals left (all active passes)', act.reduce((s, m) => s + m.left, 0)],
     ['Passes ending in 7 days', act.filter(m => m.daysLeft <= 7 || m.left <= 3).length], ['Unpaid extras (₹)', B.meals.filter(x => x.extrasStatus === 'due').reduce((s, x) => s + x.extrasAmt, 0)],
@@ -83,17 +94,17 @@ async function xlsx(d) {
       if (i % 2) o.getCell(r0 + 1 + i, c).fill = o.getCell(r0 + 1 + i, c + 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SOFT } };
     });
   };
-  mini(18, 2, 'Most ordered pass meals', top); mini(18, 5, 'Pass meals by branch', br);
-  o.getCell('B28').value = 'Sheets: Members · Pass meals · Renewals · Daily. Each one is a sortable, filterable table. Data → Refresh All pulls the latest.';
-  o.getCell('B28').font = { ...font, size: 9, italic: true, color: { argb: 'FF6B746C' } };
+  mini(24, 2, 'Most ordered pass meals', top); mini(24, 5, 'Pass meals by branch', br);
+  o.getCell('B34').value = 'Sheets: Orders · Members · Pass meals · Renewals · Daily. Each one is a sortable, filterable table. Data → Refresh All pulls the latest.';
+  o.getCell('B34').font = { ...font, size: 9, italic: true, color: { argb: 'FF6B746C' } };
 
   // ---------- Data sheets as Excel tables ----------
-  const sheet = (name, key, widths, fmt, colour) => {
+  const sheet = (name, key, widths, fmt, colour, tableName) => {
     const t = B.tables[key];
     const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }], properties: { tabColor: { argb: colour } },
       pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
     ws.columns = widths.map(w => ({ width: w }));
-    ws.addTable({ name: name.replace(/\W/g, ''), ref: 'A1', headerRow: true, style: { theme: 'TableStyleMedium7', showRowStripes: true },
+    ws.addTable({ name: tableName || name.replace(/\W/g, ''), ref: 'A1', headerRow: true, style: { theme: 'TableStyleMedium7', showRowStripes: true },
       columns: t.head.map(h => ({ name: h, filterButton: true })), rows: t.rows.length ? t.rows : [t.head.map(() => null)] });
     ws.getRow(1).height = 22;
     ws.getRow(1).eachCell(c => { c.font = { ...font, bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: GREEN } }; c.alignment = { vertical: 'middle' }; });
@@ -115,13 +126,16 @@ async function xlsx(d) {
     } }, GREEN);
   sheet('Pass meals', 'meals', [13, 8, 22, 13, 20, 10, 9, 28, 11, 28, 10, 15, 30, 13],
     { 1: 'dd mmm yyyy', 11: '"₹"#,##0', paint: (row, v) => { if (v[11] === 'DUE') { row.getCell(12).fill = fill(RED); row.getCell(12).font = { ...font, bold: true, color: { argb: 'FFB42318' } }; } } }, TERRA);
+  sheet('Orders', 'orders', [13, 8, 10, 20, 60, 6, 11, 18, 14, 30, 10],
+    { 1: 'dd mmm yyyy', 7: '"₹"#,##0', paint: (row, v) => { if (v[8] !== 'Yes') { row.getCell(9).fill = fill(AMBER); } } }, 'FF2E6B3F', 'OrdersList');
+  // Table names must stay stable: the owner's connected Excel file looks tables up by name.
   sheet('Renewals', 'renewals', [13, 22, 13, 22, 10, 8, 12, 11, 13, 13], { 1: 'dd mmm yyyy', 8: '"₹"#,##0', 9: 'dd mmm yyyy', 10: 'dd mmm yyyy' }, 'FFC79A3B');
-  sheet('Daily', 'daily', [14, 12, 16, 12], { 1: 'dd mmm yyyy (ddd)', 4: '"₹"#,##0' }, 'FF5C8A4E');
+  sheet('Daily', 'daily', [16, 10, 16, 12, 16, 12], { 1: 'dd mmm yyyy (ddd)', 3: '"₹"#,##0', 6: '"₹"#,##0' }, 'FF5C8A4E');
   return wb.xlsx.writeBuffer();
 }
 
-function csv(d, tab) {
-  const t = build(d).tables[tab] || build(d).tables.members;
+function csv(d, tab, orders) {
+  const B = build(d, orders), t = B.tables[tab] || B.tables.members;
   const cell = v => { if (v instanceof Date) v = v.toISOString().slice(0, 10); v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   return '\ufeff' + [t.head, ...t.rows].map(r => r.map(cell).join(',')).join('\r\n');
 }
@@ -132,13 +146,15 @@ module.exports = async (req, res) => {
   if (!((who && who.r === 'o') || auth.feedOk(q.k))) return send(res, 401, { error: 'Owner only' });
   if (!db.configured()) return send(res, 503, { error: 'Storage is not connected.' });
   try {
-    const d = await db.load();
+    const ym = P.today().slice(0, 7), prev = P.addDays(ym + '-01', -1).slice(0, 7);
+    const [d, oNow, oPrev] = await Promise.all([db.load(), db.load({ path: db.ordersPath(ym) }), db.load({ path: db.ordersPath(prev) })]);
+    const orders = [...oPrev.orders, ...oNow.orders];
     res.setHeader('Cache-Control', 'no-store');
     if (q.f === 'csv') {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      return res.status(200).send(csv(d, String(q.tab || 'members')));
+      return res.status(200).send(csv(d, String(q.tab || 'members'), orders));
     }
-    const buf = await xlsx(d);
+    const buf = await xlsx(d, orders);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="HealthyHub-Members-${P.today()}.xlsx"`);
     res.status(200).send(Buffer.from(buf));

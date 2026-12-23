@@ -11,7 +11,7 @@
   const tShort = iso => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const phoneFmt = p => String(p).replace(/(\d{5})(\d{5})/, '$1 $2');
   let token = ''; try { token = localStorage.getItem('hh-otoken') || ''; } catch (e) {}
-  const S = { data: null, tab: 'members', q: '', filter: 'all', mealsDay: 'today' };
+  const S = { data: null, tab: 'orders', q: '', filter: 'all', mealsDay: 'today', ordDay: 'today', ordBranch: 'all' };
 
   let tT;
   const toast = (m, bad) => { const t = $('#toast'); t.textContent = m; t.className = 'toast on' + (bad ? ' bad' : ''); clearTimeout(tT); tT = setTimeout(() => t.className = 'toast', 2600); };
@@ -56,7 +56,11 @@
     const due = live.filter(x => x.extrasStatus === 'due').reduce((s, x) => s + x.extrasAmt, 0);
     const soon = act.filter(m => m.daysLeft <= 7 || m.left <= 3).length;
     const sales = d.renewals.filter(r => r.t.slice(0, 7) === month).reduce((s, r) => s + (r.paid || 0), 0);
+    const ords = d.orders || [], tod = ords.filter(o => o.day === d.today);
     return `<div class="kpis">
+      <div class="kpi"><small>Orders today</small><b>${tod.length}</b></div>
+      <div class="kpi"><small>Order sales today</small><b>${inr(tod.reduce((s, o) => s + o.total, 0))}</b></div>
+      <div class="kpi"><small>Order sales this month</small><b>${inr(ords.filter(o => o.day.startsWith(month)).reduce((s, o) => s + o.total, 0))}</b></div>
       <div class="kpi"><small>Active members</small><b>${act.length}</b></div>
       <div class="kpi"><small>Pass meals today</small><b>${live.filter(x => x.day === d.today).length}</b></div>
       <div class="kpi"><small>Pass meals this month</small><b>${live.filter(x => x.day.startsWith(month)).length}</b></div>
@@ -69,9 +73,9 @@
   function render() {
     $('#refresh').hidden = $('#logout').hidden = false;
     app.innerHTML = kpis() + `
-      <div class="tabs">${[['members', 'Members'], ['meals', 'Pass meals'], ['add', '+ Add member'], ['excel', 'Excel sheet']].map(([k, v]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${v}</button>`).join('')}</div>
+      <div class="tabs">${[['orders', 'Orders'], ['members', 'Members'], ['meals', 'Pass meals'], ['add', '+ Add member'], ['excel', 'Excel sheet']].map(([k, v]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${v}</button>`).join('')}</div>
       <div id="pane"></div><p class="updated">Updated ${S.at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</p>`;
-    ({ members: paneMembers, meals: paneMeals, add: paneAdd, excel: paneExcel })[S.tab]();
+    ({ orders: paneOrders, members: paneMembers, meals: paneMeals, add: paneAdd, excel: paneExcel })[S.tab]();
   }
 
   const stateOf = m => m.state === 'active' && (m.daysLeft <= 7 || m.left <= 3) ? 'soon' : m.state === 'used up' ? 'used' : m.state;
@@ -97,21 +101,46 @@
     const q = $('#q'); q.oninput = () => { S.q = q.value; const p = q.selectionStart; paneMembers(); const n = $('#q'); n.focus(); n.setSelectionRange(p, p); };
   }
 
+  const payTxt = { online: 'Paid online', upi: 'UPI', counter: 'At counter' };
+  function paneOrders() {
+    const d = S.data;
+    let rows = (d.orders || []).slice().reverse();
+    if (S.ordDay === 'today') rows = rows.filter(o => o.day === d.today);
+    if (S.ordDay === 'open') rows = rows.filter(o => o.status !== 'paid');
+    if (S.ordBranch !== 'all') rows = rows.filter(o => (o.branch || '').startsWith(S.ordBranch));
+    const sum = rows.reduce((s, o) => s + o.total, 0);
+    $('#pane').innerHTML = `
+      <div class="bar">${[['today', 'Today'], ['open', 'Money not confirmed'], ['all', 'Last 2 months']].map(([k, v]) => `<button class="chip ${S.ordDay === k ? 'on' : ''}" data-od="${k}">${v}</button>`).join('')}
+        <select class="in" id="oBr" style="flex:0 1 230px;height:38px">${[['all', 'All branches'], ...H.branches.map(b => [b.name, b.label])].map(([k, v]) => `<option value="${k}" ${S.ordBranch === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <p style="margin:-4px 0 12px;font-weight:800;color:var(--green)">${rows.length} order${rows.length === 1 ? '' : 's'} · ${inr(sum)}</p>
+      ${rows.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Time</th><th>Customer</th><th>Items</th><th class="r">Total</th><th>Payment</th><th class="hide-m">Branch</th><th></th></tr></thead><tbody>
+      ${rows.slice(0, 400).map(o => `<tr>
+        <td>${tShort(o.t)}<br><small style="color:var(--muted)">${esc(o.ref)}</small></td>
+        <td class="who"><b>${esc(o.name)}</b><small>${({ pickup: 'Pick up', dine: 'Dine in', delivery: 'Delivery' })[o.mode] || ''}</small></td>
+        <td style="min-width:200px">${o.items.map(i => `${i.n === 'C' ? '' : `<b>#${i.n}</b> `}${esc(i.name)} ×${i.qty}${i.addons ? `<br><small style="color:var(--muted)">+ ${esc(i.addons)}</small>` : ''}`).join('<br>')}</td>
+        <td class="r"><b>${inr(o.total)}</b></td>
+        <td><span class="pill ${o.status === 'paid' ? 'ok' : o.pay === 'counter' ? 'soon' : 'due'}">${o.status === 'paid' ? (o.pay === 'online' ? 'Paid online' : 'Received') : o.pay === 'upi' ? 'UPI — check Paytm' : 'Pay at counter'}</span></td>
+        <td class="hide-m">${esc((o.branch || '').split(' (')[0])}</td>
+        <td>${o.pay !== 'online' ? `<button class="act ${o.status === 'paid' ? '' : 't'}" data-opaid="${o.id}" data-ym="${o.day.slice(0, 7)}" data-v="${o.status === 'paid' ? 0 : 1}">${o.status === 'paid' ? 'Undo' : 'Money received'}</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="empty">${S.ordDay === 'today' ? 'No app orders yet today. They appear here by themselves.' : 'Nothing here.'}</div>`}`;
+    $('#oBr').onchange = e => { S.ordBranch = e.target.value; paneOrders(); };
+  }
+
   function paneMeals() {
     const d = S.data;
     let rows = d.meals.slice().reverse();
     if (S.mealsDay === 'today') rows = rows.filter(x => x.day === d.today);
-    if (S.mealsDay === 'due') rows = rows.filter(x => x.extrasStatus === 'due' && !x.undone);
+    if (S.mealsDay === 'due') rows = rows.filter(x => ['due', 'upi-claimed'].includes(x.extrasStatus) && !x.undone);
     $('#pane').innerHTML = `
-      <div class="bar">${[['today', 'Today'], ['due', 'Extras due'], ['all', 'All']].map(([k, v]) => `<button class="chip ${S.mealsDay === k ? 'on' : ''}" data-md="${k}">${v}</button>`).join('')}</div>
+      <div class="bar">${[['today', 'Today'], ['due', 'Extras to check'], ['all', 'All']].map(([k, v]) => `<button class="chip ${S.mealsDay === k ? 'on' : ''}" data-md="${k}">${v}</button>`).join('')}</div>
       ${rows.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Time</th><th>Member</th><th>Dish</th><th>Meal</th><th>Extras</th><th class="hide-m">Branch</th><th></th></tr></thead><tbody>
       ${rows.slice(0, 300).map(x => `<tr style="${x.undone ? 'opacity:.45;text-decoration:line-through' : ''}">
         <td>${tShort(x.t)}<br><small style="color:var(--muted)">${x.by === 'counter' ? 'Counter' : 'App'}</small></td>
         <td class="who"><b>${esc(x.name)}</b><small>${phoneFmt(x.phone)}</small></td>
         <td>No. ${pad(x.n)} · ${esc(x.dish)}</td><td>${x.no}/${x.of}</td>
-        <td>${x.extrasAmt ? `${inr(x.extrasAmt)} <span class="pill ${x.extrasStatus === 'due' ? 'due' : 'ok'}">${x.extrasStatus === 'due' ? 'DUE' : x.extrasStatus === 'paid-online' ? 'Paid online' : 'Paid'}</span><br><small style="color:var(--muted)">${esc((x.extras || []).map(e => e.name).join(', '))}</small>` : '—'}</td>
+        <td>${x.extrasAmt ? `${inr(x.extrasAmt)} <span class="pill ${x.extrasStatus === 'due' ? 'due' : x.extrasStatus === 'upi-claimed' ? 'soon' : 'ok'}">${x.extrasStatus === 'due' ? 'DUE' : x.extrasStatus === 'upi-claimed' ? 'UPI — check' : x.extrasStatus === 'paid-online' ? 'Paid online' : 'Received'}</span><br><small style="color:var(--muted)">${esc((x.extras || []).map(e => e.name).join(', '))}</small>` : '—'}</td>
         <td class="hide-m">${esc(x.branch)}</td>
-        <td><div class="acts">${x.extrasStatus === 'due' && !x.undone ? `<button class="act t" data-paid="${x.id}">Mark paid</button>` : ''}${!x.undone ? `<button class="act" data-undo="${x.id}">Undo</button>` : ''}</div></td></tr>`).join('')}
+        <td><div class="acts">${['due', 'upi-claimed'].includes(x.extrasStatus) && !x.undone ? `<button class="act t" data-paid="${x.id}">Received</button>` : ''}${x.extrasStatus === 'upi-claimed' && !x.undone ? `<button class="act" data-unpaid="${x.id}">Not received</button>` : ''}${!x.undone ? `<button class="act" data-undo="${x.id}">Undo</button>` : ''}</div></td></tr>`).join('')}
       </tbody></table></div>` : `<div class="empty">${S.mealsDay === 'today' ? 'No pass meals yet today.' : 'Nothing here.'}</div>`}`;
   }
 
@@ -149,17 +178,17 @@
   function paneExcel() {
     const k = S.data.feedKey, base = location.origin + '/api/sheet?k=' + k;
     $('#pane').innerHTML = `
-      <div class="card"><h3>Download the Excel sheet</h3><p class="s">Overview, Members, Pass meals, Renewals and Daily — sorted, coloured and ready to filter. Built from the latest data every time.</p>
+      <div class="card"><h3>Download the Excel sheet</h3><p class="s">Overview, Orders, Members, Pass meals, Renewals and Daily — sorted, coloured and ready to filter. Built from the latest data every time.</p>
         <button class="btn p" id="xDl">⬇ Download Excel (.xlsx)</button></div>
       <div class="card"><h3>Live Excel — updates by itself</h3><p class="s">Connect Excel once and it refreshes on its own. Keep this link private: anyone with it can read the member list.</p>
         <div class="link"><input readonly value="${base}" id="xLive"><button class="btn g" data-copy="xLive">Copy</button></div>
         <ol class="steps">
           <li>Open Excel → <b>Data</b> → <b>Get Data</b> → <b>From Web</b> (or <b>From Web</b> on the Data tab).</li>
-          <li>Paste the link → <b>OK</b>. Tick <b>Members</b>, <b>Pass meals</b>, <b>Renewals</b> and <b>Daily</b> → <b>Load</b>.</li>
+          <li>Paste the link → <b>OK</b>. Tick <b>OrdersList</b>, <b>Members</b>, <b>Pass meals</b>, <b>Renewals</b> and <b>Daily</b> → <b>Load</b>.</li>
           <li>Right-click any table → <b>Refresh</b>. For automatic updates: <b>Data</b> → <b>Queries &amp; Connections</b> → right-click a query → <b>Properties</b> → tick <b>Refresh every 5 minutes</b> and <b>Refresh data when opening the file</b>.</li>
         </ol></div>
       <div class="card"><h3>Google Sheets (optional)</h3><p class="s">Paste one formula per tab in a new Google Sheet. It refreshes by itself about every hour.</p>
-        ${['members', 'meals', 'renewals', 'daily'].map(t => `<div class="link"><input readonly id="g${t}" value='=IMPORTDATA("${base}&f=csv&tab=${t}")'><button class="btn g" data-copy="g${t}">Copy ${t}</button></div>`).join('')}
+        ${['orders', 'members', 'meals', 'renewals', 'daily'].map(t => `<div class="link"><input readonly id="g${t}" value='=IMPORTDATA("${base}&f=csv&tab=${t}")'><button class="btn g" data-copy="g${t}">Copy ${t}</button></div>`).join('')}
       </div>`;
     $('#xDl').onclick = async () => {
       const b = $('#xDl'); b.disabled = true; b.textContent = 'Building…';
@@ -222,6 +251,9 @@
     const t = e.target.closest('[data-tab]'); if (t) { S.tab = t.dataset.tab; render(); return; }
     const f = e.target.closest('[data-f]'); if (f) { S.filter = f.dataset.f; paneMembers(); return; }
     const md = e.target.closest('[data-md]'); if (md) { S.mealsDay = md.dataset.md; paneMeals(); return; }
+    const od = e.target.closest('[data-od]'); if (od) { S.ordDay = od.dataset.od; paneOrders(); return; }
+    const op = e.target.closest('[data-opaid]'); if (op) { try { await api('order-paid', { id: op.dataset.opaid, ym: op.dataset.ym, paid: op.dataset.v === '1' }); toast(op.dataset.v === '1' ? 'Marked as received' : 'Undone'); load(); } catch (er) { toast(er.message, true); } return; }
+    const up = e.target.closest('[data-unpaid]'); if (up) { try { await api('extras-unpaid', { id: up.dataset.unpaid }); toast('Marked as not received — next pass meal is locked'); load(); } catch (er) { toast(er.message, true); } return; }
     const sv = e.target.closest('[data-serve]'); if (sv) return serveModal(member(sv.dataset.serve));
     const mo = e.target.closest('[data-more]'); if (mo) return moreModal(member(mo.dataset.more));
     const cp = e.target.closest('[data-copy]'); if (cp) { const i = $('#' + cp.dataset.copy); i.select(); try { await navigator.clipboard.writeText(i.value); } catch (er) { document.execCommand('copy'); } toast('Copied'); return; }
@@ -234,6 +266,6 @@
   });
   $('#refresh').onclick = () => load();
   $('#logout').onclick = () => { setToken(''); S.data = null; login(); };
-  setInterval(() => { if (token && document.visibilityState === 'visible' && $('#mod').hidden && (S.tab === 'members' || S.tab === 'meals')) load(); }, 60000);
+  setInterval(() => { if (token && document.visibilityState === 'visible' && $('#mod').hidden && (S.tab === 'members' || S.tab === 'meals' || S.tab === 'orders')) load(); }, 60000);
   load();
 })();

@@ -47,7 +47,7 @@ module.exports = async (req, res) => {
       const m = d.members[who.id];
       if (!m) return send(res, 401, { error: 'Please log in again.' });
       const meals = d.meals.filter(x => x.phone === who.id).slice(-60).reverse()
-        .map(x => ({ id: x.id, t: x.t, no: x.no, of: x.of, n: x.n, dish: x.dish, extrasAmt: x.extrasAmt, extrasStatus: x.extrasStatus, branch: x.branch, undone: !!x.undone }));
+        .map(x => ({ id: x.id, t: x.t, day: x.day, no: x.no, of: x.of, n: x.n, dish: x.dish, extras: (x.extras || []).map(e => e.name), extrasAmt: x.extrasAmt, extrasStatus: x.extrasStatus, branch: x.branch, undone: !!x.undone }));
       const due = d.meals.filter(x => x.phone === who.id && x.extrasStatus === 'due' && !x.undone).reduce((s, x) => s + x.extrasAmt, 0);
       const usedToday = d.meals.filter(x => x.phone === who.id && x.day === P.today() && !x.undone).length;
       return send(res, 200, { member: P.publicMember(m), meals, due, usedToday, gateway: enabled() });
@@ -66,7 +66,7 @@ module.exports = async (req, res) => {
       if (!enabled()) return send(res, 400, { error: 'Online payment is not set up. Pay the extras at the counter.' });
       const o = await rzp('POST', '/orders', {
         amount: q.extrasAmt * 100, currency: 'INR', receipt: 'PASS-' + who.id.slice(-4) + '-' + Date.now().toString(36),
-        notes: { kind: 'pass-extras', phone: who.id, n: String(q.meal.n), extras: q.extras.map(x => x.id).join(','), amount: String(q.extrasAmt) },
+        notes: { kind: 'pass-extras', phone: who.id, n: String(q.meal.n), extras: q.extras.map(x => x.id + ':' + x.qty).join(','), amount: String(q.extrasAmt) },
       });
       return send(res, 200, { ...out, orderId: o.id, amount: o.amount, key: KEY_ID });
     }
@@ -84,7 +84,7 @@ module.exports = async (req, res) => {
       const row = await db.update(d => {
         const m = d.members[who.id];
         if (!m) throw P.err(401, 'Please log in again.');
-        const q = P.quote(m, paid ? paid.n : body.n, paid ? paid.extras.split(',').filter(Boolean) : body.extras);
+        const q = P.quote(m, paid ? paid.n : body.n, paid ? paid.extras.split(',').filter(Boolean).map(x => { const [id, qty] = x.split(':'); return { id: id.replace(/^D/, ''), qty }; }) : body.extras);
         P.check(d, m, q);
         let extrasStatus = 'none';
         if (q.extrasAmt) {
@@ -102,6 +102,16 @@ module.exports = async (req, res) => {
       });
       const d2 = await db.load();
       return send(res, 200, { ok: true, meal: row, member: P.publicMember(d2.members[who.id]) });
+    }
+
+    if (a === 'extras-claim') { // member says they paid the extras by UPI to the cafe's QR
+      const row = await db.update(d => {
+        const r = d.meals.find(x => x.id === body.id && x.phone === who.id);
+        if (!r) throw P.err(404, 'Not found.');
+        if (r.extrasStatus === 'due') { r.extrasStatus = 'upi-claimed'; r.claimedAt = new Date().toISOString(); }
+        return r;
+      });
+      return send(res, 200, { ok: true, meal: row });
     }
 
     send(res, 400, { error: 'Unknown action' });

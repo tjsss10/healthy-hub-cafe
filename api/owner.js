@@ -46,8 +46,11 @@ module.exports = async (req, res) => {
       const members = Object.values(d.members).map(P.publicMember);
       const day = P.today();
       const meals = d.meals.slice(-1500);
+      const ym = day.slice(0, 7), prev = P.addDays(ym + '-01', -1).slice(0, 7);
+      const [oNow, oPrev] = await Promise.all([db.load({ fresh: true, path: db.ordersPath(ym) }), db.load({ path: db.ordersPath(prev) })]);
       return send(res, 200, {
         today: day, members, meals, renewals: d.renewals.slice(-500), audit: d.audit.slice(-100).reverse(),
+        orders: [...oPrev.orders, ...oNow.orders].slice(-3000),
         feedKey: auth.feedKey(),
       });
     }
@@ -136,10 +139,20 @@ module.exports = async (req, res) => {
       return send(res, 200, { meal: row });
     }
 
-    if (a === 'extras-paid' || a === 'undo') {
+    if (a === 'order-paid') { // owner confirms money for an app order was received (or undoes that)
+      const ym = /^\d{4}-\d{2}$/.test(body.ym || '') ? body.ym : P.today().slice(0, 7);
+      const row = await db.update(d => {
+        const o = d.orders.find(x => x.id === body.id); if (!o) throw P.err(404, 'Not found.');
+        o.status = body.paid === false ? 'open' : 'paid'; return o;
+      }, { path: db.ordersPath(ym) });
+      return send(res, 200, { order: row });
+    }
+
+    if (a === 'extras-paid' || a === 'extras-unpaid' || a === 'undo') {
       const row = await db.update(d => {
         const r = d.meals.find(x => x.id === body.id); if (!r) throw P.err(404, 'Not found.');
-        if (a === 'extras-paid') { if (r.extrasStatus === 'due') r.extrasStatus = 'paid-counter'; audit(d, 'extras paid', r.phone, `₹${r.extrasAmt} · ${r.dish}`); }
+        if (a === 'extras-paid') { if (['due', 'upi-claimed'].includes(r.extrasStatus)) r.extrasStatus = 'paid-counter'; audit(d, 'extras received', r.phone, `₹${r.extrasAmt} · ${r.dish}`); }
+        else if (a === 'extras-unpaid') { if (r.extrasStatus === 'upi-claimed') r.extrasStatus = 'due'; audit(d, 'extras not received', r.phone, `₹${r.extrasAmt} · ${r.dish}`); }
         else if (!r.undone) {
           r.undone = true; const m = d.members[r.phone]; if (m) m.mealsUsed = Math.max(0, m.mealsUsed - 1);
           audit(d, 'meal undone', r.phone, `${r.dish} (${r.no}/${r.of})`);

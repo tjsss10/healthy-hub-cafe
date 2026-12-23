@@ -30,12 +30,23 @@ function quote(member, n, extras) {
     if (!m.veg && member.plan === 'veg') throw err(400, 'Your Veg pass covers vegetarian dishes only.');
     throw err(400, `A pass meal covers up to ${H.passRules.proteinCap} g of protein.`);
   }
+  // extras: add-on ids or drink numbers, each optionally with a quantity ({ id, qty })
+  const want = new Map();
+  for (const x of (Array.isArray(extras) ? extras : []).slice(0, 12)) {
+    const id = String(typeof x === 'object' && x ? x.id : x), q = Math.max(1, Math.min(6, parseInt(typeof x === 'object' && x ? x.qty : 1, 10) || 1));
+    want.set(id, Math.min(6, (want.get(id) || 0) + q));
+  }
   const items = [];
-  for (const x of (Array.isArray(extras) ? extras : []).slice(0, 8)) {
-    const a = H.addons.find(y => y.id === x);
-    if (a) { items.push({ id: a.id, name: `${a.name} ${a.qty}`, price: a.price }); continue; }
-    const d = H.meals.find(y => y.n === Number(x) && y.cat === 'drinks');
-    if (d) items.push({ id: 'D' + d.n, name: d.dish, price: d.price });
+  for (const [id, qty] of want) {
+    const a = H.addons.find(y => y.id === id);
+    if (a) {
+      const m2 = String(a.qty).match(/^(\d+)\s*(g|ml)$/); // "50 g" x2 -> "Chicken +100 g"; "1 egg" x2 -> "Egg ×2"
+      const base = a.name.replace(/^Single\s+/, '');
+      const label = m2 ? `${base} +${+m2[1] * qty} ${m2[2]}` : `${base} ×${qty}`;
+      items.push({ id: a.id, name: label, qty, price: a.price * qty }); continue;
+    }
+    const d = H.meals.find(y => String(y.n) === id.replace(/^D/, '') && y.cat === 'drinks');
+    if (d) items.push({ id: 'D' + d.n, name: d.dish + (qty > 1 ? ` ×${qty}` : ''), qty, price: d.price * qty });
   }
   const amt = items.reduce((s, i) => s + i.price, 0);
   return { meal: m, extras: items, extrasAmt: amt };

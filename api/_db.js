@@ -6,34 +6,40 @@
 const fs = require('fs');
 const crypto = require('crypto');
 
-const PATH = 'db/cafe.json';
+const MAIN = 'db/cafe.json';
 const LOCAL = process.env.HH_LOCAL_DB || '';
+// Local test files sit next to HH_LOCAL_DB: cafe.json -> cafe.orders-2026-12.json
+const localPath = p => p === MAIN ? LOCAL : LOCAL.replace(/\.json$/, '') + '.' + p.split('/').pop();
 const TOKEN = process.env.BLOB_READ_WRITE_TOKEN || '';
 const configured = () => !!(LOCAL || TOKEN || process.env.BLOB_STORE_ID);
 
-const empty = () => ({ v: 1, members: {}, meals: [], renewals: [], audit: [] });
+const emptyMain = () => ({ v: 1, members: {}, meals: [], renewals: [], audit: [] });
+const emptyOrders = () => ({ v: 1, orders: [] });
+const empty = p => p === MAIN ? emptyMain() : emptyOrders();
 
-let cache = null; // { data, etag, at }
+const caches = {}; // path -> { data, etag, at }
 
-async function readRaw() {
+async function readRaw(PATH) {
   if (LOCAL) {
-    if (!fs.existsSync(LOCAL)) return { data: empty(), etag: null };
-    const txt = fs.readFileSync(LOCAL, 'utf8');
+    const f = localPath(PATH);
+    if (!fs.existsSync(f)) return { data: empty(PATH), etag: null };
+    const txt = fs.readFileSync(f, 'utf8');
     return { data: JSON.parse(txt), etag: crypto.createHash('md5').update(txt).digest('hex') };
   }
   const { get } = require('@vercel/blob');
   const r = await get(PATH, { access: 'private', useCache: false });
-  if (!r || r.statusCode !== 200) return { data: empty(), etag: null };
+  if (!r || r.statusCode !== 200) return { data: empty(PATH), etag: null };
   const txt = await new Response(r.stream).text();
   return { data: JSON.parse(txt || '{}'), etag: r.blob.etag };
 }
 
-async function writeRaw(data, etag) {
+async function writeRaw(PATH, data, etag) {
   const txt = JSON.stringify(data);
   if (LOCAL) {
-    const cur = fs.existsSync(LOCAL) ? crypto.createHash('md5').update(fs.readFileSync(LOCAL, 'utf8')).digest('hex') : null;
+    const f = localPath(PATH);
+    const cur = fs.existsSync(f) ? crypto.createHash('md5').update(fs.readFileSync(f, 'utf8')).digest('hex') : null;
     if (cur !== etag) { const e = new Error('conflict'); e.conflict = true; throw e; }
-    fs.writeFileSync(LOCAL, txt);
+    fs.writeFileSync(f, txt);
     return crypto.createHash('md5').update(txt).digest('hex');
   }
   const { put, BlobPreconditionFailedError } = require('@vercel/blob');
@@ -49,30 +55,32 @@ async function writeRaw(data, etag) {
   }
 }
 
-function normalise(d) {
-  d = d && typeof d === 'object' ? d : empty();
-  d.members = d.members || {}; d.meals = d.meals || []; d.renewals = d.renewals || []; d.audit = d.audit || [];
+function normalise(d, PATH) {
+  d = d && typeof d === 'object' ? d : empty(PATH);
+  if (PATH === MAIN) { d.members = d.members || {}; d.meals = d.meals || []; d.renewals = d.renewals || []; d.audit = d.audit || []; }
+  else d.orders = d.orders || [];
   return d;
 }
 
 // Read (short in-memory cache for read-only screens)
-async function load({ fresh = false } = {}) {
-  if (!fresh && cache && Date.now() - cache.at < 8000) return cache.data;
-  const { data, etag } = await readRaw();
-  cache = { data: normalise(data), etag, at: Date.now() };
-  return cache.data;
+async function load({ fresh = false, path: PATH = MAIN } = {}) {
+  const c = caches[PATH];
+  if (!fresh && c && Date.now() - c.at < 8000) return c.data;
+  const { data, etag } = await readRaw(PATH);
+  caches[PATH] = { data: normalise(data, PATH), etag, at: Date.now() };
+  return caches[PATH].data;
 }
 
 // Read-modify-write. fn(data) changes data in place and returns a result,
 // or throws an Error with .status to refuse (nothing is written then).
-async function update(fn) {
+async function update(fn, { path: PATH = MAIN } = {}) {
   for (let i = 0; i < 6; i++) {
-    const { data, etag } = await readRaw();
-    const d = normalise(data);
+    const { data, etag } = await readRaw(PATH);
+    const d = normalise(data, PATH);
     const result = await fn(d);
     try {
-      const newTag = await writeRaw(d, etag);
-      cache = { data: d, etag: newTag, at: Date.now() };
+      const newTag = await writeRaw(PATH, d, etag);
+      caches[PATH] = { data: d, etag: newTag, at: Date.now() };
       return result;
     } catch (e) {
       if (!e.conflict) throw e;
@@ -82,4 +90,7 @@ async function update(fn) {
   const e = new Error('The cafe system is busy. Please try again.'); e.status = 503; throw e;
 }
 
-module.exports = { load, update, configured };
+// Orders are kept one file per month (db/orders-2026-12.json) so files stay small
+const ordersPath = ym => `db/orders-${ym}.json`;
+
+module.exports = { load, update, configured, ordersPath };

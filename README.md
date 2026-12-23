@@ -47,7 +47,8 @@ A phone app that opens from a QR code on the table. No install, no login.
 | **Member accounts** | Only monthly pass members get an account (phone + 4-digit PIN). Meals left, expiry and history come from the server |
 | **Strict pass rules** | One dish up to 200 g protein per pass meal, 1 per order, 2 a day, veg/non-veg/fish eligibility, expiry, and extras paid before the meal. All checked on the server |
 | **Owner dashboard** | `/owner`: members, pass meals, renewals, unpaid extras, serve at the counter, PIN reset, undo |
-| **Live Excel sheet** | Styled .xlsx (Overview, Members, Pass meals, Renewals, Daily) built from live data, plus a link Excel or Google Sheets refreshes by itself |
+| **Order log** | Every app order is saved by itself (name, items, total, branch, payment, time), priced again on the server. Owner sees today's orders and sales, and marks money received |
+| **Live Excel sheet** | Styled .xlsx (Overview, Orders, Members, Pass meals, Renewals, Daily) built from live data, plus a link Excel or Google Sheets refreshes by itself |
 | **Design** | Clean cream and forest-green UI with an optional dark mode, round-plate menu cards, spring animations, sounds generated in the browser and haptics |
 | **PWA** | Can be installed from the browser and works offline through a service worker |
 

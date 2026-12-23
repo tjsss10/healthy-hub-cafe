@@ -677,18 +677,28 @@
     if (e.target.closest('[data-copy-amt]')) { const v = String(trayTotals().price); (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => toast('Amount copied: \u20b9' + v), () => toast('\u20b9' + v)); SFX.play('tick'); return; }
     const later = e.target.closest('#payLater');
     if (later) {
-      ord.payLater = true; later.href = waUrl(orderMessage()); SFX.play('add');
+      ord.payLater = true; later.href = waUrl(orderMessage()); SFX.play('add'); logOrder('counter');
       logToday(tray.map(l => ({ ...metaOf(l), qty: l.qty, linePrice: cfgPrice(l) })));
       setTimeout(() => { toast('WhatsApp opened \u2014 tap Send, then pay at the counter'); ord.ref = ''; ord.payLater = false; saveOrd(); }, 400);
       return;
     }
     const send = e.target.closest('#waOrder');
     if (send) {
-      ord.payLater = false; send.href = waUrl(orderMessage()); SFX.play('add');
+      ord.payLater = false; send.href = waUrl(orderMessage()); SFX.play('add'); logOrder('upi');
       logToday(tray.map(l => ({ ...metaOf(l), qty: l.qty, linePrice: cfgPrice(l) })));
       setTimeout(() => { toast('WhatsApp opened \u2014 tap Send there'); ord.ref = ''; ord.utr = ''; saveOrd(); }, 400);
     }
   });
+  // Save every order on the server (owner dashboard + Excel). Fire-and-forget: WhatsApp opens right after.
+  function logOrder(pay, payId) {
+    try {
+      const lines = tray.map(l => l.custom
+        ? { custom: true, qty: l.qty, price: metaOf(l).price, title: metaOf(l).code, detail: lineDetail(l) }
+        : { n: l.n, qty: l.qty, addons: l.addons || [], detail: lineDetail(l) });
+      fetch('/api/order', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref: payRef(), name: ord.name.trim(), branch: ord.branch, mode: ord.mode, lines, pay, payId: payId || '' }) }).catch(() => {});
+    } catch (e) {}
+  }
   function loadRzp() {
     return window.Razorpay ? Promise.resolve() : new Promise((ok, no) => {
       const s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js';
@@ -724,6 +734,7 @@
     } catch (e) {}
     ord.pid = resp.razorpay_payment_id; ord.pidOk = !!v.ok; ord.paidAmt = v.amount || trayTotals().price; saveOrd();
     const ok = !!v.ok, msg = orderMessage();
+    logOrder('online', ord.pid);
     logToday(tray.map(l => ({ ...metaOf(l), qty: l.qty, linePrice: cfgPrice(l) })));
     p.innerHTML = `
       <button class="pay-x" data-pay-close aria-label="Close"><svg><use href="#i-close"/></svg></button>
@@ -1174,15 +1185,15 @@
       ${why ? `<p class="mem-why">${why}</p>` : ''}
       <button class="btn primary block-w" id="mUse" data-sfx="open" ${can ? '' : 'disabled'}><svg><use href="#i-menu"/></svg>Use a pass meal</button>
       <p class="fine-note">Each pass meal covers one dish with up to ${passRules.proteinCap} g of protein. Add-ons, extra protein and drinks are paid right away.</p>
-      ${hist.length ? `<p class="o-label">Your pass meals</p><div class="mem-hist">${hist.slice(0, 12).map(x => `
-        <div class="mh ${x.undone ? 'undone' : ''}"><span class="n">${pad(x.n)}</span><div><b>${x.dish}</b><small>${tShort(x.t)} · meal ${x.no} of ${x.of}${x.extrasAmt ? ` · extras ₹${x.extrasAmt} <em class="${x.extrasStatus === 'due' ? 'due' : 'ok'}">${x.extrasStatus === 'due' ? 'DUE' : 'paid'}</em>` : ''}${x.undone ? ' · cancelled' : ''}</small></div></div>`).join('')}</div>` : ''}`;
+      ${hist.length ? `<p class="o-label">Your pass meals · by date</p><div class="mem-hist">${hist.slice(0, 12).map(x => `
+        <div class="mh ${x.undone ? 'undone' : ''}"><span class="n">${pad(x.n)}</span><div><b>${x.dish}</b><small>${tShort(x.t)} · meal ${x.no} of ${x.of}${x.undone ? ' · cancelled' : ''}</small>${x.extrasAmt ? `<small class="mh-x">+ ${(x.extras || []).join(', ')} · ₹${x.extrasAmt} <em class="${x.extrasStatus === 'due' ? 'due' : 'ok'}">${x.extrasStatus === 'due' ? 'DUE' : x.extrasStatus === 'upi-claimed' ? 'paid by UPI' : 'paid'}</em></small>` : ''}</div></div>`).join('')}</div>` : ''}`;
     requestAnimationFrame(() => setTimeout(() => { const fg = $('.trk-ring .fg', el); if (fg) fg.style.strokeDashoffset = off; }, 80));
     $('#mOut').onclick = () => { mem.token = ''; mem.data = null; store.set('hh-mtoken', ''); renderTracker(); toast('Logged out'); };
     $('#mUse').onclick = () => openPassPick();
   }
 
   function openPassPick() {
-    const m = mem.data.member; mem.pick = null; mem.extras = [];
+    const m = mem.data.member; mem.pick = null; mem.extras = {};
     const ok = meals.filter(x => passEligible(m.plan, x));
     const body = $('#memberBody');
     body.innerHTML = `
@@ -1202,21 +1213,35 @@
       if (e.target.closest('[data-close]')) return closeSheet();
       const b = e.target.closest('[data-mp]');
       if (b) { mem.pick = +b.dataset.mp; $$('.mp', body).forEach(x => x.classList.toggle('on', x === b)); renderPassRest(); setTimeout(() => $('#mpRest').scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return; }
-      const ex = e.target.closest('[data-ex]');
-      if (ex) { const id = ex.dataset.ex; mem.extras = mem.extras.includes(id) ? mem.extras.filter(x => x !== id) : [...mem.extras, id].slice(0, 8); ex.classList.toggle('on'); renderPassTotal(); return; }
+      const st = e.target.closest('[data-exq]');
+      if (st) {
+        const id = st.dataset.exq, d = +st.dataset.d, q = Math.max(0, Math.min(6, (mem.extras[id] || 0) + d));
+        if (q) mem.extras[id] = q; else delete mem.extras[id];
+        const row = st.closest('.xq'); row.classList.toggle('on', !!q); $('.xq-n', row).textContent = q;
+        SFX.play(d > 0 ? 'tick' : 'remove'); renderPassTotal(); return;
+      }
+      if (e.target.closest('#mPaidUpi')) return claimExtras(e.target.closest('#mPaidUpi'));
+      if (e.target.closest('#mPayLater')) { passDone(mem.last); return; }
+      if (e.target.closest('[data-upi-app]')) { try { navigator.clipboard && navigator.clipboard.writeText(String(mem.last.meal.extrasAmt)).catch(() => {}); } catch (er) {} toast('Amount ₹' + mem.last.meal.extrasAmt + ' copied — paste it in the app'); return; }
       if (e.target.closest('#mConfirm')) confirmPass(e.target.closest('#mConfirm'));
     };
   }
-  const extraOpts = () => [...addons.map(a => ({ id: a.id, name: a.name, sub: a.qty, price: a.price, img: a.img, veg: a.veg })),
-    ...meals.filter(x => x.cat === 'drinks').map(x => ({ id: String(x.n), name: x.dish, sub: 'Drink / bite', price: x.price, img: x.img, veg: true }))];
-  const extrasAmt = () => mem.extras.reduce((s, id) => s + ((extraOpts().find(o => o.id === id) || {}).price || 0), 0);
+  const extraOpts = () => [...addons.map(a => ({ id: a.id, name: a.name.replace(/^Single /, ''), sub: (/g$/.test(a.qty) ? '+' : '') + a.qty, price: a.price, img: a.img, veg: a.veg, kind: 'add' })),
+    ...meals.filter(x => x.cat === 'drinks').map(x => ({ id: String(x.n), name: x.dish, sub: 'Drink / bite', price: x.price, img: x.img, veg: true, kind: 'drink' }))];
+  const extrasAmt = () => Object.entries(mem.extras).reduce((s, [id, q]) => s + ((extraOpts().find(o => o.id === id) || {}).price || 0) * q, 0);
+  const extrasList = () => Object.entries(mem.extras).map(([id, qty]) => ({ id, qty }));
+  // the add-on that matches the dish's own protein, shown first ("More chicken")
+  const proteinAddon = x => ({ chicken: 'A1', paneer: 'A2', tofu: 'A3', soya: 'A4', egg: 'A5' })[x.cat] || (/chicken/i.test(x.dish) ? 'A1' : /paneer/i.test(x.dish) ? 'A2' : /soya/i.test(x.dish) ? 'A4' : '');
   function renderPassRest() {
     const x = meals.find(y => y.n === mem.pick), m = mem.data.member;
     const opts = extraOpts().filter(o => m.plan === 'nonveg' || o.veg);
     $('#mpRest').innerHTML = `
       <div class="mp-chosen"><img src="${x.img}" alt=""><div><small>Pass meal ${m.mealsUsed + 1} of ${m.mealsTotal}</small><b>No. ${pad(x.n)} · ${x.dish}</b><span class="cov"><svg><use href="#i-check"/></svg>Covered by your pass</span></div></div>
-      <p class="o-label">Extras — paid now <span class="opt">optional</span></p>
-      <div class="aps mp-ex">${opts.map(o => `<button class="ap" data-ex="${o.id}" data-sfx="toggle"><img src="${o.img}" alt=""><div><b>${o.name}</b><small>${o.sub} · +${inr(o.price)}</small></div><span class="tick"><svg><use href="#i-check"/></svg></span></button>`).join('')}</div>
+      <p class="o-label">Want it bigger? <span class="opt">extra is paid right away</span></p>
+      <p class="mp-cap">Your pass covers this plate as listed (up to ${passRules.proteinCap} g protein). Add more below — e.g. tap + twice on Rice for 200 g extra.</p>
+      <div class="xqs">${(() => { const pa = proteinAddon(x); const sorted = [...opts].sort((a, b) => (b.id === pa) - (a.id === pa) || (b.id === 'A7') - (a.id === 'A7') || (a.kind === 'drink') - (b.kind === 'drink')); return sorted.map(o => `
+        <div class="xq ${mem.extras[o.id] ? 'on' : ''} ${o.id === pa ? 'hl' : ''}"><img src="${o.img}" alt=""><div><b>${o.id === pa ? 'More ' + o.name.toLowerCase() : o.name}</b><small>${o.sub} · ${inr(o.price)} each</small></div>
+          <span class="xq-s"><button data-exq="${o.id}" data-d="-1" aria-label="Less ${o.name}" data-sfx="none">−</button><b class="xq-n">${mem.extras[o.id] || 0}</b><button data-exq="${o.id}" data-d="1" aria-label="More ${o.name}" data-sfx="none">+</button></span></div>`).join(''); })()}</div>
       <label class="o-label" for="mBranch">Branch</label>
       <select class="o-input" id="mBranch">${branches.map(b => `<option ${b.label === mem.branch ? 'selected' : ''}>${b.label}</option>`).join('')}</select>
       <div class="mp-total" id="mpTotal"></div>`;
@@ -1228,13 +1253,13 @@
     $('#mpTotal').innerHTML = `
       <div class="totals-row"><span>Pass meal</span><strong>₹0</strong></div>
       <div class="totals-row"><span>Extras</span><strong>${inr(amt)}</strong></div>
-      <button class="btn ${amt ? 'terra' : 'primary'} block-w" id="mConfirm" data-sfx="none">${amt ? (gw ? `<svg><use href="#i-bolt"/></svg>Pay ${inr(amt)} &amp; confirm` : `<svg><use href="#i-check"/></svg>Confirm · pay ${inr(amt)} at counter`) : '<svg><use href="#i-check"/></svg>Confirm pass meal'}</button>
-      <p class="note">${amt && !gw ? `The kitchen collects ${inr(amt)} before serving. Your next pass meal unlocks once it's paid.` : 'Your meal count updates the moment you confirm. Then send the order to the kitchen on WhatsApp.'}</p>`;
+      <button class="btn ${amt ? 'terra' : 'primary'} block-w" id="mConfirm" data-sfx="none">${amt ? `<svg><use href="#i-bolt"/></svg>Confirm &amp; pay ${inr(amt)} now` : '<svg><use href="#i-check"/></svg>Confirm pass meal'}</button>
+      <p class="note">${amt ? (gw ? 'Pay with any UPI app — just enter your PIN. Your pass meal is used only after the payment goes through.' : `Next you pay ${inr(amt)} to the cafe by UPI (GPay, PhonePe, Paytm or the QR). Your next pass meal stays locked until the extras are paid.`) : 'Your meal count updates the moment you confirm. Then send the order to the kitchen on WhatsApp.'}</p>`;
   }
   async function confirmPass(btn) {
     if (mem.busy || !mem.pick) return;
     mem.busy = true; const html = btn.innerHTML; btn.disabled = true; btn.textContent = 'Confirming…';
-    const req = { n: mem.pick, extras: mem.extras, branch: mem.branch, ref: payRef() };
+    const req = { n: mem.pick, extras: extrasList(), branch: mem.branch, ref: payRef() };
     const done = () => { mem.busy = false; if (btn.isConnected) { btn.disabled = false; btn.innerHTML = html; } };
     try {
       const amt = extrasAmt();
@@ -1253,8 +1278,35 @@
         }).open();
         return;
       }
-      passDone(await api('redeem', req));
+      const r = await api('redeem', req);
+      if (r.meal.extrasStatus === 'due') return showExtrasPay(r);
+      passDone(r);
     } catch (er) { toast(er.message, false); SFX.play('remove'); done(); }
+  }
+  // Extras without the online gateway: pay the cafe's UPI right now, then tap "I've paid"
+  function showExtrasPay(r) {
+    mem.busy = false; mem.last = r;
+    const amt = r.meal.extrasAmt;
+    $('#memberBody').innerHTML = `
+      <div class="tray-head mem-sh"><h2 id="memberTitle">Pay ${inr(amt)} for extras</h2></div>
+      <p class="lede small">Pass meal ${r.meal.no} of ${r.meal.of} is saved. Pay the extras now: <b>${r.meal.extras.map(e => e.name).join(', ')}</b>.</p>
+      <div class="mx-pay">
+        <div class="mx-amt">${inr(amt)}</div>
+        <p class="mx-to">to <b>${contact.upiName}</b> · ${contact.upiId}</p>
+        <div class="upi-apps">${upiApps().map(a => `<a class="upi-app" data-upi-app href="${a.href}" style="--c:${a.c}" data-sfx="none"><i>${a.mark}</i><span>${a.name}</span></a>`).join('')}</div>
+        <p class="mx-or">or scan the cafe's QR</p>
+        <div class="mx-qr">${qrSvg(contact.upiQr)}</div>
+      </div>
+      <button class="btn primary block-w" id="mPaidUpi" data-sfx="none"><svg><use href="#i-check"/></svg>I've paid ${inr(amt)}</button>
+      <button class="mem-later" id="mPayLater">I'll pay at the counter</button>
+      <p class="note">Type ${inr(amt)} in your UPI app (it's copied for you). The kitchen matches it in Paytm. Unpaid extras lock your next pass meal.</p>`;
+    $('#memberBody').closest('.sheet-scroll').scrollTop = 0;
+    SFX.play('open');
+  }
+  async function claimExtras(btn) {
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try { const r = await api('extras-claim', { id: mem.last.meal.id }); mem.last.meal = r.meal; passDone(mem.last); }
+    catch (er) { toast(er.message, false); btn.disabled = false; btn.innerHTML = '<svg><use href="#i-check"/></svg>I\'ve paid'; }
   }
   function passDone(r) {
     mem.busy = false;
@@ -1267,7 +1319,9 @@
       ``,
       `*No. ${pad(row.n)} \u00b7 ${row.dish}*`,
       ...(ex.length ? [`Extras: ${ex.map(e => `${e.name} (${inr(e.price)})`).join(', ')}`,
-        row.extrasStatus === 'paid-online' ? `Extras: *PAID ${inr(row.extrasAmt)} online* \u2705 ${row.payId}` : `Extras: *NOT PAID \u2014 collect ${inr(row.extrasAmt)} before serving*`] : []),
+        row.extrasStatus === 'paid-online' ? `Extras: *PAID ${inr(row.extrasAmt)} online* \u2705 ${row.payId}`
+          : row.extrasStatus === 'upi-claimed' ? `Extras: *PAID ${inr(row.extrasAmt)} by UPI* \u2014 _match it in Paytm before serving_`
+          : `Extras: *NOT PAID \u2014 collect ${inr(row.extrasAmt)} before serving*`] : []),
       `Branch: ${row.branch}`,
       `Pass ID: ${row.id}`,
     ].join('\n');
@@ -1277,6 +1331,7 @@
       <div class="paid mem-done"><div class="gw-tick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="m15 27 7 7 15-16"/></svg></div>
         <h3>Meal ${row.no} of ${row.of}</h3><p><b>No. ${pad(row.n)} · ${row.dish}</b><br>${m.left} meals left on your pass</p>
         ${row.extrasAmt ? `<p class="mem-x ${row.extrasStatus === 'due' ? 'due' : ''}">Extras ${inr(row.extrasAmt)} · ${row.extrasStatus === 'due' ? 'pay at the counter' : 'paid'}</p>` : ''}
+        <p class="mem-dated">Added to your pass on ${new Date(row.t).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
         <a class="btn wa block-w" id="mSend" href="${url}" target="_blank" rel="noopener" data-sfx="none"><svg><use href="#i-wa"/></svg>Send to kitchen</a>
         <p class="note">WhatsApp opens with your pass meal ready — just tap Send.</p></div>`;
     SFX.play('reveal');
