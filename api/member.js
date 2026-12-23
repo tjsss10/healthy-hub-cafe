@@ -16,6 +16,10 @@ module.exports = async (req, res) => {
   if (!db.configured() || !auth.hasSecret()) return send(res, 503, { error: 'Member accounts are not switched on yet.' });
   const body = req.body || {};
   try {
+    if (a === 'health') { // storage check for setup: reads the data file, returns nothing private
+      await db.load({ fresh: true });
+      return send(res, 200, { ok: true, storage: 'ok', owner: auth.ownerConfigured() });
+    }
     if (a === 'login') {
       if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
       const phone = P.cleanPhone(body.phone), pin = String(body.pin || '');
