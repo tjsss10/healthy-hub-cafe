@@ -1,0 +1,6 @@
+Contact: mailto:tgavhane340@gmail.com
+Contact: https://wa.me/918530396501
+Expires: 2027-12-31T18:30:00.000Z
+Preferred-Languages: en, hi, mr
+Canonical: https://healthy-hub-cafe.vercel.app/.well-known/security.txt
+Policy: Please report security problems privately by email. Do not test against real member accounts or make real payments.

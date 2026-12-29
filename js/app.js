@@ -14,7 +14,23 @@
   };
   /* online payment gateway (Razorpay) — switched on only when the cafe's keys are set in Vercel */
   let GW = { enabled: false };
-  fetch('/api/pay-config', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(c => { if (c && c.enabled) GW = c; }).catch(() => {});
+  let TS_KEY = null; // Cloudflare Turnstile site key (bot check), only when switched on in Vercel
+  fetch('/api/pay-config', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(c => { if (c && c.enabled) GW = c; if (c && c.turnstile) TS_KEY = c.turnstile; }).catch(() => {});
+  // Gets a one-time "this is a person" token. Invisible for almost everyone; shows a tick box only if Cloudflare is unsure.
+  function humanToken(action) {
+    if (!TS_KEY) return Promise.resolve(undefined);
+    const ready = window.turnstile ? Promise.resolve() : new Promise((ok, no) => {
+      const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.onload = ok; s.onerror = no; document.head.appendChild(s);
+    });
+    return ready.then(() => new Promise(ok => {
+      let box = document.getElementById('tsBox');
+      if (!box) { box = document.createElement('div'); box.id = 'tsBox'; box.className = 'ts-box'; document.body.appendChild(box); }
+      box.innerHTML = '';
+      const done = t => { clearTimeout(tm); ok(t); };
+      const tm = setTimeout(() => ok(undefined), 15000);
+      window.turnstile.render(box, { sitekey: TS_KEY, action, appearance: 'interaction-only', callback: done, 'error-callback': () => done(undefined) });
+    })).catch(() => undefined);
+  }
   const waUrl = text => `https://wa.me/${contact.whatsapp}?text=${encodeURIComponent(text)}`;
 
   /* ---------- progressive liquid refraction (Chromium supports SVG backdrop filters) ---------- */
@@ -312,22 +328,7 @@
 
   /* ---------- custom plate maths ---------- */
   const r1 = v => Math.round(v);
-  function calcCustom(b) {
-    const pr = custom.proteins.find(x => x.id === b.protein), st = custom.styles.find(x => x.id === b.style);
-    const cb = custom.carbs.find(x => x.id === b.carb), sides = b.sides.map(id => custom.sides.find(x => x.id === id));
-    const t = { kcal: 0, p: 0, c: 0, f: 0 };
-    const addM = (m, k = 1) => { t.kcal += m.kcal * k; t.p += m.p * k; t.c += m.c * k; t.f += m.f * k; };
-    const amt = sd => (sd.amounts ? ((b.amt || {})[sd.id] || 100) / 100 : 1);
-    addM(pr.per100, b.grams / 100); addM(st.add); addM(custom.oil); sides.forEach(sd => addM(sd.m, amt(sd)));
-    let price = pr.rate50 * (b.grams / 50) + sides.reduce((a, sd) => a + sd.price * amt(sd), 0), carbTxt = null;
-    if (cb.per === 'g') { addM(cb.per100, b.carbAmt / 100); price += cb.price100 * b.carbAmt / 100; carbTxt = `${cb.name} ${b.carbAmt} g raw`; }
-    if (cb.per === 'pc') { addM(cb.each, b.carbAmt); price += cb.priceEach * b.carbAmt; carbTxt = `${cb.name} ×${b.carbAmt}`; }
-    const none = pr.id === 'none';
-    const sideTxt = sd => sd.amounts ? `${sd.name} ${Math.round(amt(sd) * 100)} g${sd.unit ? ' ' + sd.unit : ''}` : `${sd.name}${sd.unit ? ' ' + sd.unit : ''}`;
-    const parts = [none ? (b.style === 'grill' ? 'No protein · no dressing' : `No protein · ${st.name} dressing`) : `${pr.name} ${b.grams} g ${pr.id === 'soya' ? 'dry' : 'raw'} · ${st.name}`, carbTxt, ...sides.map(sideTxt)].filter(Boolean);
-    const r = v => Math.round(v * 10) / 10;
-    return { kcal: Math.round(t.kcal), p: r(t.p), c: r(t.c), f: r(t.f), price: Math.round(price / 5) * 5, parts, veg: pr.veg, img: pr.img, title: none ? 'Veggie & Salad Bowl' : `${pr.name} ${st.name} Plate` };
-  }
+  const calcCustom = window.HH.calcCustom;
   // one shape for menu dishes and custom plates
   function metaOf(l) {
     if (l.custom) { const c = calcCustom(l.custom); return { num: 'C', code: c.title, dish: 'Custom plate', img: c.img, price: c.price, kcal: c.kcal, p: c.p, c: c.c, f: c.f, parts: c.parts, custom: true }; }
@@ -692,13 +693,14 @@
     }
   });
   // Save every order on the server (owner dashboard + Excel). Fire-and-forget: WhatsApp opens right after.
-  function logOrder(pay, payId) {
+  async function logOrder(pay, payId) {
     try {
+      const human = await humanToken('order');
       const lines = tray.map(l => l.custom
-        ? { custom: true, qty: l.qty, price: metaOf(l).price, title: metaOf(l).code, detail: lineDetail(l) }
+        ? { custom: true, build: l.custom, qty: l.qty, price: metaOf(l).price, title: metaOf(l).code, detail: lineDetail(l) }
         : { n: l.n, qty: l.qty, addons: l.addons || [], detail: lineDetail(l) });
       fetch('/api/order', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ref: payRef(), name: ord.name.trim(), branch: ord.branch, mode: ord.mode, lines, pay, payId: payId || '' }) }).catch(() => {});
+        body: JSON.stringify({ ref: payRef(), name: ord.name.trim(), branch: ord.branch, mode: ord.mode, lines, pay, payId: payId || '', human }) }).catch(() => {});
     } catch (e) {}
   }
   function loadRzp() {
@@ -711,8 +713,9 @@
     const html = btn.innerHTML; btn.disabled = true; btn.classList.add('busy'); btn.textContent = 'Opening payment\u2026';
     try {
       await loadRzp();
-      const lines = tray.map(l => l.custom ? { custom: true, qty: l.qty, price: metaOf(l).price } : { n: l.n, qty: l.qty, addons: l.addons || [] });
-      const r = await fetch('/api/pay-order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines, name: ord.name, ref: payRef(), branch: ord.branch }) });
+      const lines = tray.map(l => l.custom ? { custom: true, build: l.custom, qty: l.qty } : { n: l.n, qty: l.qty, addons: l.addons || [] });
+      const human = await humanToken('pay');
+      const r = await fetch('/api/pay-order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lines, name: ord.name, ref: payRef(), branch: ord.branch, human }) });
       const o = await r.json().catch(() => ({})); if (!r.ok) throw new Error(o.error || 'Payment could not start');
       const rz = new window.Razorpay({
         key: o.key, order_id: o.orderId, amount: o.amount, currency: 'INR',
@@ -830,7 +833,7 @@
 
   /* ---------- build your own plate ---------- */
   const defaultBuild = () => ({ protein: 'chicken', grams: 200, style: 'tikka', carb: 'masala', carbAmt: 75, sides: ['veg', 'salad'], amt: { veg: 100, salad: 100 }, notes: [] });
-  const NONE_STYLES = ['tikka', 'cajun', 'peri', 'bbq', 'grill'];
+  const NONE_STYLES = window.HH.NONE_STYLES;
   const fixBuild = b => { b.amt = Object.assign({ veg: 100, salad: 100 }, b.amt); const pr = custom.proteins.find(x => x.id === b.protein); if (pr.id === 'none') { if (!NONE_STYLES.includes(b.style)) b.style = 'grill'; if (!b.sides.some(x => x === 'veg' || x === 'salad')) { b.sides.push('veg', 'salad'); } } if (!pr.portions.includes(b.grams)) b.grams = pr.portions[Math.min(2, pr.portions.length - 1)]; const cb = custom.carbs.find(x => x.id === b.carb); if (!cb.amounts.includes(b.carbAmt)) b.carbAmt = cb.def || 0; return b; };
   function presetFrom(n) {
     const m = byN(n), b = defaultBuild();
@@ -1120,12 +1123,13 @@
 
   /* ---------- member account (monthly pass holders only) ---------- */
   const { passRules, passEligible } = window.HH;
-  const mem = { token: store.get('hh-mtoken', ''), data: null, pick: null, extras: [], busy: false, branch: store.get('hh-order', {}).branch || branches[0].label };
+  try { localStorage.removeItem('hh-mtoken'); } catch (e) {} // old tokens: the session now lives in an HttpOnly cookie
+  const mem = { token: store.get('hh-min', false), data: null, pick: null, extras: [], busy: false, branch: store.get('hh-order', {}).branch || branches[0].label };
   const api = async (a, body) => {
-    const r = await fetch('/api/member?a=' + a, { method: body ? 'POST' : 'GET', cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', ...(mem.token ? { Authorization: 'Bearer ' + mem.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch('/api/member?a=' + a, { method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401 && a !== 'login') { mem.token = ''; store.set('hh-mtoken', ''); mem.data = null; }
+    if (r.status === 401 && a !== 'login') { mem.token = false; store.set('hh-min', false); mem.data = null; }
     if (!r.ok) throw Object.assign(new Error(j.error || 'Could not reach the cafe. Check your internet.'), { status: r.status });
     return j;
   };
@@ -1139,7 +1143,7 @@
       el.innerHTML = `
         <div class="mem-head"><span class="mem-ic"><svg><use href="#i-pass"/></svg></span><div><h3>Member login</h3><p class="sub">For monthly pass members only. The cafe gives you your PIN when you buy a pass.</p></div></div>
         <label class="o-label" for="mPhone">Phone number</label>
-        <input class="o-input" id="mPhone" inputmode="numeric" autocomplete="tel" maxlength="14" placeholder="10-digit mobile number" value="${store.get('hh-mphone', '')}">
+        <input class="o-input" id="mPhone" inputmode="numeric" autocomplete="tel" maxlength="14" placeholder="10-digit mobile number" value="${esc(store.get('hh-mphone', ''))}">
         <label class="o-label" for="mPin">4-digit PIN</label>
         <input class="o-input pin" id="mPin" inputmode="numeric" type="password" maxlength="4" autocomplete="current-password" placeholder="••••">
         <p class="mem-err" id="mErr" hidden></p>
@@ -1152,7 +1156,7 @@
         b.disabled = true; b.textContent = 'Checking…';
         try {
           const r = await api('login', { phone, pin });
-          mem.token = r.token; store.set('hh-mtoken', r.token); store.set('hh-mphone', phone);
+          mem.token = true; store.set('hh-min', true); store.set('hh-mphone', phone);
           SFX.play('reveal'); toast('Welcome, ' + r.member.name.split(' ')[0]); renderTracker();
         } catch (er) { e.textContent = er.status === 503 ? 'Member login works on the live app (healthy-hub-cafe.vercel.app).' : er.message; e.hidden = false; b.disabled = false; b.innerHTML = '<svg><use href="#i-arrow"/></svg>Log in'; SFX.play('remove'); }
       };
@@ -1160,7 +1164,7 @@
       return;
     }
     if (!mem.data) el.innerHTML = '<div class="mem-load"><span class="spin"></span>Loading your pass…</div>';
-    try { mem.data = await api('me'); } catch (er) { if (!mem.token) return renderTracker(); el.innerHTML = `<p class="mem-err">${er.message}</p><button class="btn ghost block-w" id="mRetry">Try again</button>`; $('#mRetry').onclick = renderTracker; return; }
+    try { mem.data = await api('me'); } catch (er) { if (!mem.token) return renderTracker(); el.innerHTML = `<p class="mem-err">${esc(er.message)}</p><button class="btn ghost block-w" id="mRetry">Try again</button>`; $('#mRetry').onclick = renderTracker; return; }
     const { member: m, meals: hist, due, usedToday } = mem.data;
     const C = 2 * Math.PI * 50, off = C - (m.left / Math.max(1, m.mealsTotal)) * C;
     const can = m.state === 'active' && !due && usedToday < passRules.perDay;
@@ -1171,7 +1175,7 @@
       : usedToday >= passRules.perDay ? `You've had ${usedToday} pass meals today. See you tomorrow!` : '';
     el.innerHTML = `
       <div class="mem-head"><span class="mem-ic"><svg><use href="#i-pass"/></svg></span>
-        <div><h3>Hi, ${m.name.split(' ')[0]}</h3><p class="sub">${planLabel(m.plan)} · ${m.phone.replace(/(\d{5})(\d{5})/, '$1 $2')}</p></div>
+        <div><h3>Hi, ${esc(m.name.split(' ')[0])}</h3><p class="sub">${planLabel(m.plan)} · ${m.phone.replace(/(\d{5})(\d{5})/, '$1 $2')}</p></div>
         <button class="mem-out" id="mOut">Log out</button></div>
       <div class="trk">
         <div class="trk-ring"><svg viewBox="0 0 118 118"><defs><linearGradient id="trkGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6E9C3D"/><stop offset="1" stop-color="#1D4A2D"/></linearGradient></defs>
@@ -1188,9 +1192,9 @@
       <button class="btn primary block-w" id="mUse" data-sfx="open" ${can ? '' : 'disabled'}><svg><use href="#i-menu"/></svg>Use a pass meal</button>
       <p class="fine-note">Each pass meal covers one dish with up to ${passRules.proteinCap} g of protein. Add-ons, extra protein and drinks are paid right away.</p>
       ${hist.length ? `<p class="o-label">Your pass meals · by date</p><div class="mem-hist">${hist.slice(0, 12).map(x => `
-        <div class="mh ${x.undone ? 'undone' : ''}"><span class="n">${pad(x.n)}</span><div><b>${x.dish}</b><small>${tShort(x.t)} · meal ${x.no} of ${x.of}${x.undone ? ' · cancelled' : ''}</small>${x.extrasAmt ? `<small class="mh-x">+ ${(x.extras || []).join(', ')} · ₹${x.extrasAmt} <em class="${x.extrasStatus === 'due' ? 'due' : 'ok'}">${x.extrasStatus === 'due' ? 'DUE' : x.extrasStatus === 'upi-claimed' ? 'paid by UPI' : 'paid'}</em></small>` : ''}</div></div>`).join('')}</div>` : ''}`;
+        <div class="mh ${x.undone ? 'undone' : ''}"><span class="n">${pad(x.n)}</span><div><b>${esc(x.dish)}</b><small>${tShort(x.t)} · meal ${x.no} of ${x.of}${x.undone ? ' · cancelled' : ''}</small>${x.extrasAmt ? `<small class="mh-x">+ ${(x.extras || []).join(', ')} · ₹${x.extrasAmt} <em class="${x.extrasStatus === 'due' ? 'due' : 'ok'}">${x.extrasStatus === 'due' ? 'DUE' : x.extrasStatus === 'upi-claimed' ? 'paid by UPI' : 'paid'}</em></small>` : ''}</div></div>`).join('')}</div>` : ''}`;
     requestAnimationFrame(() => setTimeout(() => { const fg = $('.trk-ring .fg', el); if (fg) fg.style.strokeDashoffset = off; }, 80));
-    $('#mOut').onclick = () => { mem.token = ''; mem.data = null; store.set('hh-mtoken', ''); renderTracker(); toast('Logged out'); };
+    $('#mOut').onclick = async () => { try { await api('logout', {}); } catch (e) {} mem.token = false; mem.data = null; store.set('hh-min', false); renderTracker(); toast('Logged out'); };
     $('#mUse').onclick = () => openPassPick();
   }
 

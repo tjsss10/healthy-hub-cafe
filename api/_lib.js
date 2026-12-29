@@ -21,35 +21,40 @@ function menu() {
   return MENU;
 }
 
-// The server works out the price itself, so the amount can't be changed in the browser.
-// Custom plates are priced in the app (raw-weight builder); they are accepted within sane limits.
+// The server works out every price itself from the menu, so nothing can be changed in the browser.
+// Custom plates are re-priced from their build (protein, grams, style, carbs, sides) with the same maths as the app.
+const clean = (s, n = 60) => String(s == null ? '' : s).replace(/[<>"'`\u0000-\u001f]/g, '').trim().slice(0, n);
 function priceOf(lines) {
   const H = menu();
   let total = 0;
-  const summary = [];
+  const items = [], summary = [];
   for (const l of Array.isArray(lines) ? lines.slice(0, 30) : []) {
+    if (!l || typeof l !== 'object') continue;
     const qty = Math.max(1, Math.min(20, parseInt(l.qty, 10) || 1));
-    let each;
     if (l.custom) {
-      each = Math.max(40, Math.min(1500, Math.round(Number(l.price) || 0)));
+      const b = H.validBuild(l.build);
+      if (!b) continue;
+      const c = H.calcCustom(b);
+      if (c.price < 1) continue;
+      items.push({ n: 'C', name: c.title, qty, each: c.price, detail: c.parts.join(' · ').slice(0, 140) });
       summary.push(`Custom x${qty}`);
-    } else {
-      const m = H.meals.find(x => x.n === Number(l.n));
-      if (!m) continue;
-      each = m.price;
-      for (const id of (l.addons || []).slice(0, 10)) {
-        const a = H.addons.find(x => x.id === id);
-        if (a) each += a.price;
-      }
-      summary.push(`#${m.n} x${qty}`);
+      total += c.price * qty;
+      continue;
     }
+    const m = H.meals.find(x => x.n === Number(l.n));
+    if (!m) continue;
+    const adds = (Array.isArray(l.addons) ? l.addons : []).slice(0, 10).map(id => H.addons.find(a => a.id === id)).filter(Boolean);
+    const each = m.price + adds.reduce((s, a) => s + a.price, 0);
+    items.push({ n: m.n, name: m.dish, qty, each, addons: adds.map(a => `${a.id} ${a.name}`).join(', '), detail: clean(l.detail, 140) });
+    summary.push(`#${m.n} x${qty}`);
     total += each * qty;
   }
-  return { total, summary: summary.join(', ').slice(0, 250) };
+  return { total, items, summary: summary.join(', ').slice(0, 250) };
 }
 
 async function rzp(method, url, body) {
   const r = await fetch('https://api.razorpay.com/v1' + url, {
+    signal: AbortSignal.timeout(8000),
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -63,11 +68,12 @@ async function rzp(method, url, body) {
 }
 
 function validSignature(orderId, paymentId, signature) {
+  if (!KEY_SECRET || typeof orderId !== 'string' || typeof paymentId !== 'string') return false;
   const expected = crypto.createHmac('sha256', KEY_SECRET).update(orderId + '|' + paymentId).digest('hex');
   const a = Buffer.from(expected), b = Buffer.from(String(signature || ''));
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-const send = (res, code, obj) => { res.setHeader('Cache-Control', 'no-store'); res.status(code).json(obj); };
+const { send } = require('./_guard');
 
-module.exports = { KEY_ID, enabled, priceOf, rzp, validSignature, send, menu };
+module.exports = { KEY_ID, enabled, priceOf, rzp, validSignature, send, menu, clean };

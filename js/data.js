@@ -333,5 +333,37 @@ window.HH = (() => {
     upiQr: 'upi://pay?pa=paytm.s3x1kqs@pty&pn=Paytm&tn=Verified Paytm Account',
   };
 
-  return { categories, meals, addons, plans, planRules, passRules, passEligible, branches, promise, contact, RICE, custom, notes };
+  // Custom plate maths and price. The same code runs in the app and on the server,
+  // so the server prices every custom plate itself and never trusts a price from the browser.
+  const NONE_STYLES = ['tikka', 'cajun', 'peri', 'bbq', 'grill'];
+  function validBuild(b) {
+    if (!b || typeof b !== 'object') return null;
+    const pr = custom.proteins.find(x => x.id === b.protein), st = custom.styles.find(x => x.id === b.style), cb = custom.carbs.find(x => x.id === b.carb);
+    if (!pr || !st || !cb || !pr.portions.includes(Number(b.grams)) || !cb.amounts.includes(Number(b.carbAmt))) return null;
+    if (pr.id === 'none' && !NONE_STYLES.includes(st.id)) return null;
+    const sides = Array.isArray(b.sides) ? [...new Set(b.sides.map(String))] : [];
+    if (sides.length > custom.sides.length || sides.some(id => !custom.sides.find(x => x.id === id))) return null;
+    if (pr.id === 'none' && !sides.some(x => x === 'veg' || x === 'salad')) return null;
+    const amt = {};
+    for (const sd of custom.sides.filter(x => x.amounts)) { const v = Number((b.amt || {})[sd.id] || 100); if (!sd.amounts.includes(v)) return null; amt[sd.id] = v; }
+    return { protein: pr.id, grams: Number(b.grams), style: st.id, carb: cb.id, carbAmt: Number(b.carbAmt), sides, amt };
+  }
+  function calcCustom(b) {
+    const pr = custom.proteins.find(x => x.id === b.protein), st = custom.styles.find(x => x.id === b.style);
+    const cb = custom.carbs.find(x => x.id === b.carb), sides = b.sides.map(id => custom.sides.find(x => x.id === id));
+    const t = { kcal: 0, p: 0, c: 0, f: 0 };
+    const addM = (m, k = 1) => { t.kcal += m.kcal * k; t.p += m.p * k; t.c += m.c * k; t.f += m.f * k; };
+    const amt = sd => (sd.amounts ? ((b.amt || {})[sd.id] || 100) / 100 : 1);
+    addM(pr.per100, b.grams / 100); addM(st.add); addM(custom.oil); sides.forEach(sd => addM(sd.m, amt(sd)));
+    let price = pr.rate50 * (b.grams / 50) + sides.reduce((a, sd) => a + sd.price * amt(sd), 0), carbTxt = null;
+    if (cb.per === 'g') { addM(cb.per100, b.carbAmt / 100); price += cb.price100 * b.carbAmt / 100; carbTxt = `${cb.name} ${b.carbAmt} g raw`; }
+    if (cb.per === 'pc') { addM(cb.each, b.carbAmt); price += cb.priceEach * b.carbAmt; carbTxt = `${cb.name} ×${b.carbAmt}`; }
+    const none = pr.id === 'none';
+    const sideTxt = sd => sd.amounts ? `${sd.name} ${Math.round(amt(sd) * 100)} g${sd.unit ? ' ' + sd.unit : ''}` : `${sd.name}${sd.unit ? ' ' + sd.unit : ''}`;
+    const parts = [none ? (b.style === 'grill' ? 'No protein · no dressing' : `No protein · ${st.name} dressing`) : `${pr.name} ${b.grams} g ${pr.id === 'soya' ? 'dry' : 'raw'} · ${st.name}`, carbTxt, ...sides.map(sideTxt)].filter(Boolean);
+    const r = v => Math.round(v * 10) / 10;
+    return { kcal: Math.round(t.kcal), p: r(t.p), c: r(t.c), f: r(t.f), price: Math.round(price / 5) * 5, parts, veg: pr.veg, img: pr.img, title: none ? 'Veggie & Salad Bowl' : `${pr.name} ${st.name} Plate` };
+  }
+
+  return { categories, meals, addons, plans, planRules, passRules, passEligible, branches, promise, contact, RICE, custom, notes, NONE_STYLES, validBuild, calcCustom };
 })();

@@ -57,7 +57,7 @@ async function writeRaw(PATH, data, etag) {
 
 function normalise(d, PATH) {
   d = d && typeof d === 'object' ? d : empty(PATH);
-  if (PATH === MAIN) { d.members = d.members || {}; d.meals = d.meals || []; d.renewals = d.renewals || []; d.audit = d.audit || []; }
+  if (PATH === MAIN) { d.members = d.members || {}; d.meals = d.meals || []; d.renewals = d.renewals || []; d.audit = d.audit || []; d.sessions = d.sessions || {}; }
   else d.orders = d.orders || [];
   return d;
 }
@@ -93,4 +93,35 @@ async function update(fn, { path: PATH = MAIN } = {}) {
 // Orders are kept one file per month (db/orders-2026-12.json) so files stay small
 const ordersPath = ym => `db/orders-${ym}.json`;
 
-module.exports = { load, update, configured, ordersPath };
+// Backups: one private file per day under backups/, kept 35 days. No session hashes or authenticator secret inside.
+const strip = d => { const { sessions, ownerMfa, ownerMfaPending, ownerLock, ...rest } = d; return rest; };
+async function snapshot(today, prevMonth) {
+  const ym = today.slice(0, 7);
+  const [main, oNow, oPrev] = await Promise.all([readRaw(MAIN), readRaw(ordersPath(ym)), readRaw(ordersPath(prevMonth))]);
+  return { kind: 'healthy-hub-backup', v: 1, at: new Date().toISOString(), main: strip(normalise(main.data, MAIN)), orders: { [prevMonth]: normalise(oPrev.data, 'o'), [ym]: normalise(oNow.data, 'o') } };
+}
+async function saveBackup(snap, day) {
+  const txt = JSON.stringify(snap), path = `backups/${day}.json`;
+  if (LOCAL) { fs.writeFileSync(localPath(path), txt); return path; }
+  const { put } = require('@vercel/blob');
+  await put(path, txt, { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true });
+  return path;
+}
+async function pruneBackups(keepDays = 35) {
+  const cutoff = new Date(Date.now() - keepDays * 864e5).toISOString().slice(0, 10);
+  if (LOCAL) return 0;
+  const { list, del } = require('@vercel/blob');
+  const { blobs } = await list({ prefix: 'backups/', limit: 200 });
+  const old = blobs.filter(b => (b.pathname.match(/(\d{4}-\d{2}-\d{2})/) || [])[1] < cutoff).map(b => b.url);
+  if (old.length) await del(old);
+  return old.length;
+}
+// Restore a backup file: replaces members/meals/renewals and the two months of orders. Sessions and the
+// authenticator are kept, so the owner stays logged in.
+async function restore(snap) {
+  if (!snap || snap.kind !== 'healthy-hub-backup' || !snap.main) throw new Error('Not a Healthy Hub backup file');
+  await update(d => { const keep = { sessions: d.sessions, ownerMfa: d.ownerMfa, ownerLock: d.ownerLock }; for (const k of Object.keys(d)) delete d[k]; Object.assign(d, normalise(snap.main, MAIN), keep); });
+  for (const [ym, o] of Object.entries(snap.orders || {})) if (/^\d{4}-\d{2}$/.test(ym)) await update(d => { d.orders = (o && o.orders) || []; }, { path: ordersPath(ym) });
+}
+
+module.exports = { load, update, configured, ordersPath, snapshot, saveBackup, pruneBackups, restore, strip };

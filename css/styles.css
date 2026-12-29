@@ -1108,3 +1108,7 @@ html[data-theme=dark] .mp.on{background:rgba(110,156,61,.22)}
 .mh small.mh-x{display:block;margin-top:2px}
 html[data-theme=dark] .xq{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1)}
 html[data-theme=dark] .xq-s button{background:rgba(255,255,255,.1);color:var(--ink)}
+
+/* Cloudflare Turnstile bot check (only visible when Cloudflare asks for a tick) */
+.ts-box{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9999}
+.ts-box:empty{display:none}

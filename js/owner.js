@@ -10,44 +10,84 @@
   const dShort = ymd => ymd ? new Date(ymd + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }) : '';
   const tShort = iso => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const phoneFmt = p => String(p).replace(/(\d{5})(\d{5})/, '$1 $2');
-  let token = ''; try { token = localStorage.getItem('hh-otoken') || ''; } catch (e) {}
+  try { localStorage.removeItem('hh-otoken'); } catch (e) {} // old sign-in tokens: no longer used (the session lives in an HttpOnly cookie)
   const S = { data: null, tab: 'orders', q: '', filter: 'all', mealsDay: 'today', ordDay: 'today', ordBranch: 'all' };
 
   let tT;
   const toast = (m, bad) => { const t = $('#toast'); t.textContent = m; t.className = 'toast on' + (bad ? ' bad' : ''); clearTimeout(tT); tT = setTimeout(() => t.className = 'toast', 2600); };
   async function api(a, body) {
-    const r = await fetch('/api/owner?a=' + a, { method: body ? 'POST' : 'GET', cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch('/api/owner?a=' + a, { method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401 && a !== 'login') { setToken(''); login(); throw new Error('Please log in again.'); }
+    if (r.status === 401 && !['login', 'login-code'].includes(a)) { S.data = null; login(); throw new Error('Please log in again.'); }
     if (!r.ok) throw Object.assign(new Error(j.message || j.error || 'Could not reach the server.'), { code: j.error });
     return j;
   }
-  const setToken = t => { token = t; try { localStorage.setItem('hh-otoken', t); } catch (e) {} };
 
-  /* ---------- login ---------- */
+  /* ---------- login: password, then the 6-digit code from the authenticator app ---------- */
   function login(msg) {
     $('#refresh').hidden = $('#logout').hidden = true;
     app.innerHTML = `<div class="login">
       <img src="assets/brand/logo.png" alt="">
       <h2 class="serif">Owner login</h2><p>Members, pass meals and the live Excel sheet. Cafe owner only.</p>
-      <input class="in" id="pw" type="password" placeholder="Owner password" autocomplete="current-password">
+      <input class="in" id="pw" type="password" placeholder="Owner password" autocomplete="current-password" maxlength="200">
       ${msg ? `<div class="err">${esc(msg)}</div>` : ''}
-      <button class="btn p w" id="go" style="margin-top:12px">Log in</button></div>`;
+      <button class="btn p w" id="go" style="margin-top:12px">Continue</button></div>`;
     const go = async () => {
       const b = $('#go'); b.disabled = true; b.textContent = 'Checking…';
-      try { const r = await api('login', { password: $('#pw').value }); setToken(r.token); load(); }
-      catch (e) { login(e.code === 'setup' ? e.message : e.message); }
+      try { const r = await api('login', { password: $('#pw').value }); r.step === 'setup' ? setupMfa(r) : askCode(r.ticket); }
+      catch (e) { login(e.message); }
     };
     $('#go').onclick = go; $('#pw').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#pw').focus();
+  }
+  function codeBox(ticket, msg) {
+    const go = async () => {
+      const b = $('#cgo'); b.disabled = true; b.textContent = 'Checking…';
+      try {
+        const r = await api('login-code', { ticket, code: $('#code').value.trim() });
+        if (r.recovery) return showRecovery(r.recovery);
+        if (r.recoveryLeft != null) toast(`Recovery code used · ${r.recoveryLeft} left`, r.recoveryLeft < 2);
+        load();
+      } catch (e) { const er = $('#cerr'); er.textContent = e.message; er.hidden = false; b.disabled = false; b.textContent = 'Log in'; if (/password again/.test(e.message)) setTimeout(() => login(e.message), 900); }
+    };
+    $('#cgo').onclick = go; $('#code').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#code').focus();
+  }
+  function askCode(ticket) {
+    app.innerHTML = `<div class="login"><img src="assets/brand/logo.png" alt="">
+      <h2 class="serif">Enter your code</h2><p>Open your authenticator app and type the 6-digit code for <b>Healthy Hub Cafe</b>. Lost your phone? Type one of your recovery codes.</p>
+      <input class="in" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="11" placeholder="123456" style="font-size:22px;letter-spacing:.3em;text-align:center">
+      <div class="err" id="cerr" hidden></div>
+      <button class="btn p w" id="cgo" style="margin-top:12px">Log in</button></div>`;
+    codeBox(ticket);
+  }
+  function setupMfa(r) {
+    let svg = '';
+    try { const q = qrcode(0, 'M'); q.addData(r.otpauth); q.make(); svg = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) {}
+    app.innerHTML = `<div class="login" style="max-width:420px"><img src="assets/brand/logo.png" alt="">
+      <h2 class="serif">Protect the owner login</h2>
+      <p>One-time setup. Install <b>Google Authenticator</b> or <b>Microsoft Authenticator</b> on the owner's phone, tap <b>+</b>, and scan this code.</p>
+      <div style="background:#fff;border-radius:14px;padding:10px;width:220px;margin:12px auto">${svg}</div>
+      <p style="font-size:13px">Can't scan? Enter this key in the app:<br><code style="font-size:14px;word-break:break-all;user-select:all">${esc(r.secret.replace(/(.{4})/g, '$1 ').trim())}</code></p>
+      <label class="l" style="margin-top:10px">Then type the 6-digit code it shows</label>
+      <input class="in" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" style="font-size:22px;letter-spacing:.3em;text-align:center">
+      <div class="err" id="cerr" hidden></div>
+      <button class="btn p w" id="cgo" style="margin-top:12px">Turn on &amp; log in</button></div>`;
+    codeBox(r.ticket);
+  }
+  function showRecovery(codes) {
+    app.innerHTML = `<div class="login" style="max-width:420px"><img src="assets/brand/logo.png" alt="">
+      <h2 class="serif">Save your recovery codes</h2>
+      <p>If the phone with the authenticator is lost, each of these codes works <b>once</b> instead of the 6-digit code. Write them down or keep a photo somewhere safe. They are shown only now.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0;font:700 17px ui-monospace,monospace;user-select:all">${codes.map(c => `<span style="background:#fff;border-radius:10px;padding:10px;text-align:center">${esc(c)}</span>`).join('')}</div>
+      <button class="btn p w" id="rgo">I've saved them · open the dashboard</button></div>`;
+    $('#rgo').onclick = () => load();
   }
 
   /* ---------- data ---------- */
   async function load() {
-    if (!token) return login();
     if (!S.data) app.innerHTML = '<div class="empty" style="margin-top:30px">Loading…</div>';
     try { S.data = await api('data'); S.at = new Date(); render(); }
-    catch (e) { if (token) app.innerHTML = `<div class="err" style="margin-top:30px">${esc(e.message)}</div>`; }
+    catch (e) { if (S.data !== null || !/log in/i.test(e.message)) app.innerHTML = `<div class="err" style="margin-top:30px">${esc(e.message)}</div>`; }
   }
 
   function kpis() {
@@ -73,7 +113,7 @@
   function render() {
     $('#refresh').hidden = $('#logout').hidden = false;
     app.innerHTML = kpis() + `
-      <div class="tabs">${[['orders', 'Orders'], ['members', 'Members'], ['meals', 'Pass meals'], ['add', '+ Add member'], ['excel', 'Excel sheet']].map(([k, v]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${v}</button>`).join('')}</div>
+      <div class="tabs">${[['orders', 'Orders'], ['members', 'Members'], ['meals', 'Pass meals'], ['add', '+ Add member'], ['excel', 'Excel & backups']].map(([k, v]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${v}</button>`).join('')}</div>
       <div id="pane"></div><p class="updated">Updated ${S.at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</p>`;
     ({ orders: paneOrders, members: paneMembers, meals: paneMeals, add: paneAdd, excel: paneExcel })[S.tab]();
   }
@@ -189,11 +229,25 @@
         </ol></div>
       <div class="card"><h3>Google Sheets (optional)</h3><p class="s">Paste one formula per tab in a new Google Sheet. It refreshes by itself about every hour.</p>
         ${['orders', 'members', 'meals', 'renewals', 'daily'].map(t => `<div class="link"><input readonly id="g${t}" value='=IMPORTDATA("${base}&f=csv&tab=${t}")'><button class="btn g" data-copy="g${t}">Copy ${t}</button></div>`).join('')}
-      </div>`;
+      </div>
+      <div class="card"><h3>Security &amp; backups</h3><p class="s">Everything is backed up automatically every night and kept for 35 days. Take your own copy any time.
+        Recovery codes left: <b>${S.data.mfaRecoveryLeft}</b>${S.data.mfaRecoveryLeft < 2 ? ' — ask your developer to reset the authenticator to get new codes.' : '.'}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn g" id="bkGo">⬇ Download full backup</button>
+          <button class="btn g" id="rotGo">New Excel link</button>
+          <button class="btn g" id="allOut">Log out on every device</button></div>
+        <p class="s" style="margin-top:8px">“New Excel link” stops the old link at once (use it if the link was shared by mistake), then reconnect Excel with the new one.</p></div>`;
+    $('#bkGo').onclick = async () => {
+      try { const r = await fetch('/api/owner?a=backup', { credentials: 'same-origin', cache: 'no-store' }); if (!r.ok) throw new Error('Could not make the backup.');
+        const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `healthy-hub-backup-${S.data.today}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+      catch (e) { toast(e.message, true); }
+    };
+    $('#rotGo').onclick = async () => { if (!confirm('Make a new private Excel link? The old link stops working and Excel must be connected again.')) return; try { const r = await api('feed-rotate', {}); S.data.feedKey = r.feedKey; paneExcel(); toast('New link ready — reconnect Excel'); } catch (e) { toast(e.message, true); } };
+    $('#allOut').onclick = async () => { if (!confirm('Log out the owner account on every phone and computer, including this one?')) return; try { await api('logout-all', {}); } catch (e) {} S.data = null; login('Logged out everywhere.'); };
     $('#xDl').onclick = async () => {
       const b = $('#xDl'); b.disabled = true; b.textContent = 'Building…';
       try {
-        const r = await fetch('/api/sheet', { headers: { Authorization: 'Bearer ' + token } });
+        const r = await fetch('/api/sheet', { credentials: 'same-origin', cache: 'no-store' });
         if (!r.ok) throw new Error('Could not build the sheet.');
         const blob = await r.blob(), a = document.createElement('a');
         a.href = URL.createObjectURL(blob); a.download = `HealthyHub-Members-${S.data.today}.xlsx`; a.click();
@@ -238,11 +292,13 @@
       <label class="l">Account</label>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn g" id="pinGo" style="flex:1">Reset PIN</button><button class="btn g" id="pauseGo" style="flex:1">${m.active ? 'Pause pass' : 'Resume pass'}</button></div>
       <div id="mOut"></div>
+      <button class="btn g w" id="delGo" style="margin-top:10px;color:#a3321b">Remove member &amp; erase their data</button>
       <div class="row"><button class="btn g w" data-x>Close</button></div>`);
     const after = async (msg) => { toast(msg); S.data = await api('data'); S.at = new Date(); render(); };
     $('#rGo').onclick = async () => { try { await api('renew', { phone: m.phone, plan: $('#rPlan').value }); closeModal(); after('Pass renewed'); } catch (e) { toast(e.message, true); } };
     document.querySelectorAll('[data-adj]').forEach(b => b.onclick = async () => { try { const r = await api('adjust', { phone: m.phone, delta: +b.dataset.adj, note: 'owner correction' }); closeModal(); after(`Now ${r.member.left} meals left`); } catch (e) { toast(e.message, true); } });
     $('#pinGo').onclick = async () => { try { const r = await api('reset-pin', { phone: m.phone }); $('#mOut').innerHTML = pinCard(m, r.pin, false); } catch (e) { toast(e.message, true); } };
+    $('#delGo').onclick = async () => { if (!confirm(`Erase ${m.name}'s account? Their name, phone and PIN are deleted for good; past meals stay as "Removed member" for your accounts.`)) return; try { await api('member-delete', { phone: m.phone }); closeModal(); after('Member removed'); } catch (e) { toast(e.message, true); } };
     $('#pauseGo').onclick = async () => { try { await api('member-edit', { phone: m.phone, active: !m.active }); closeModal(); after(m.active ? 'Pass paused' : 'Pass resumed'); } catch (e) { toast(e.message, true); } };
   }
 
@@ -265,7 +321,7 @@
     }
   });
   $('#refresh').onclick = () => load();
-  $('#logout').onclick = () => { setToken(''); S.data = null; login(); };
-  setInterval(() => { if (token && document.visibilityState === 'visible' && $('#mod').hidden && (S.tab === 'members' || S.tab === 'meals' || S.tab === 'orders')) load(); }, 60000);
+  $('#logout').onclick = async () => { try { await api('logout', {}); } catch (e) {} S.data = null; login(); };
+  setInterval(() => { if (S.data && document.visibilityState === 'visible' && $('#mod').hidden && (S.tab === 'members' || S.tab === 'meals' || S.tab === 'orders')) load(); }, 180000);
   load();
 })();

@@ -2,7 +2,8 @@
 //   GET /api/sheet?k=<live key>               -> HealthyHub-Members.xlsx (5 sheets, sorted and styled)
 //   GET /api/sheet?k=<live key>&f=csv&tab=members|meals|renewals|daily
 // The owner dashboard shows the live link; Excel's Data → From Web uses it and refreshes by itself.
-const { send, menu } = require('./_lib');
+const { menu } = require('./_lib');
+const { wrap, send } = require('./_guard');
 const db = require('./_db');
 const auth = require('./_auth');
 const P = require('./_pass');
@@ -136,18 +137,21 @@ async function xlsx(d, orders = []) {
 
 function csv(d, tab, orders) {
   const B = build(d, orders), t = B.tables[tab] || B.tables.members;
-  const cell = v => { if (v instanceof Date) v = v.toISOString().slice(0, 10); v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const cell = v => { if (typeof v === 'string' && /^[=+\-@\t\r]/.test(v)) v = "'" + v; // no spreadsheet formulas from data
+    if (v instanceof Date) v = v.toISOString().slice(0, 10); v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   return '\ufeff' + [t.head, ...t.rows].map(r => r.map(cell).join(',')).join('\r\n');
 }
 
-module.exports = async (req, res) => {
+// GET only. Owner session cookie, or the private live key (?k=) that Excel uses. The key can be changed in the dashboard.
+module.exports = wrap(async (req, res) => {
   const q = req.query || {};
-  const who = auth.bearer(req);
-  if (!((who && who.r === 'o') || auth.feedOk(q.k))) return send(res, 401, { error: 'Owner only' });
   if (!db.configured()) return send(res, 503, { error: 'Storage is not connected.' });
   try {
+    const d = await db.load();
+    const who = auth.sessionOf(req, d, 'o');
+    if (!((who && who.mfa) || auth.feedOk(String(q.k || ''), d.feedV || 1))) return send(res, 401, { error: 'Owner only' });
     const ym = P.today().slice(0, 7), prev = P.addDays(ym + '-01', -1).slice(0, 7);
-    const [d, oNow, oPrev] = await Promise.all([db.load(), db.load({ path: db.ordersPath(ym) }), db.load({ path: db.ordersPath(prev) })]);
+    const [oNow, oPrev] = await Promise.all([db.load({ path: db.ordersPath(ym) }), db.load({ path: db.ordersPath(prev) })]);
     const orders = [...oPrev.orders, ...oNow.orders];
     res.setHeader('Cache-Control', 'no-store');
     if (q.f === 'csv') {
@@ -159,5 +163,5 @@ module.exports = async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="HealthyHub-Members-${P.today()}.xlsx"`);
     res.status(200).send(Buffer.from(buf));
   } catch (e) { send(res, 500, { error: 'Could not build the sheet.' }); }
-};
+}, { name: 'sheet', methods: ['GET'], rate: [30, 60e3] });
 module.exports.build = build; module.exports.xlsx = xlsx;
