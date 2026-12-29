@@ -27,7 +27,7 @@ test('menu, owner and kitchen pages load under the CSP with no errors', async ()
     const { p, ctx, errors, csp } = await page(path);
     assert.deepEqual(csp, [], path + ' CSP violations');
     assert.deepEqual(errors, [], path + ' errors');
-    const fontOk = await p.evaluate(() => document.fonts.check('16px "DM Sans"') || document.fonts.check('16px "Plus Jakarta Sans"'));
+    const fontOk = await p.evaluate(async () => { const fam = location.pathname.startsWith('/kitchen') ? 'Plus Jakarta Sans' : 'DM Sans'; const f = await document.fonts.load(`16px "${fam}"`); return f.length > 0 && f.every(x => x.status === 'loaded'); });
     assert.ok(fontOk, path + ' self-hosted font');
     await ctx.close();
   }
