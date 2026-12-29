@@ -79,3 +79,10 @@ not allowed by the CSP, and it only turns on if PAYMENT_GATEWAY=razorpay is set 
   the first password.
 - 5 wrong tries lock only that device for 15 minutes; 30 wrong tries from anywhere within an hour lock the login for
   15 minutes. A stranger can no longer lock the owner out from their own phone.
+
+## Order alerts (owner phone notifications)
+- Free Web Push, no SMS provider. Android: Chrome (install "HH Owner" from the dashboard). iPhone (iOS 16.4+):
+  Safari → Share → Add to Home Screen, open HH Owner from the home screen, then "Turn on alerts".
+- The push keys are derived from the server secret (no extra env var). Phones are stored owner-only (max 10),
+  never in backups, and only real push services (Google, Apple, Mozilla, Microsoft) are accepted as addresses.
+- Each new order sends one alert: total, name, items, pick-up/dine/delivery, payment and branch.

@@ -21,6 +21,7 @@ const { wrap, send, log } = require('./_guard');
 const db = require('./_db');
 const auth = require('./_auth');
 const P = require('./_pass');
+const push = require('./_push');
 
 const fail = (res, e) => send(res, e.status || 500, { error: e.status ? e.message : 'Something went wrong. Please try again.' });
 const clean = (s, n = 60) => String(s == null ? '' : s).replace(/[<>"'`\u0000-\u001f]/g, '').trim().slice(0, n);
@@ -30,6 +31,8 @@ const Id = z.string().regex(/^[a-f0-9]{10}$/);
 const S = {
   login: z.object({ password: z.string().min(1).max(200) }),
   newPw: z.object({ current: z.string().min(1).max(200), next: z.string().min(10).max(200) }),
+  pushSub: z.object({ sub: z.object({ endpoint: z.string().max(800), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(60) }) }).passthrough(), label: z.string().max(60).optional() }),
+  pushOff: z.object({ endpoint: z.string().max(800) }),
   feedSet: z.object({ off: z.boolean().optional(), mask: z.boolean().optional() }),
   code: z.object({ ticket: z.string().max(400), code: z.string().max(20) }),
   add: z.object({ name: z.string().min(1).max(60), phone: Phone, plan: z.string().max(20), start: z.string().max(10).optional(), paid: z.coerce.number().min(0).max(100000).optional(), branch: z.string().max(80).optional(), pin: z.string().max(4).optional() }),
@@ -148,7 +151,7 @@ module.exports = wrap(async (req, res) => {
     if (a === 'backup') {
       const ym = P.today().slice(0, 7), prev = P.addDays(ym + '-01', -1).slice(0, 7);
       const [oNow, oPrev] = await Promise.all([db.load({ fresh: true, path: db.ordersPath(ym) }), db.load({ path: db.ordersPath(prev) })]);
-      const { sessions, ownerMfa, ownerMfaPending, ownerLock, ownerPw, ...main } = d0;
+      const { sessions, ownerMfa, ownerMfaPending, ownerLock, ownerPw, pushSubs, ...main } = d0;
       res.setHeader('Content-Disposition', `attachment; filename="healthy-hub-backup-${P.today()}.json"`);
       return send(res, 200, { kind: 'healthy-hub-backup', v: 1, at: new Date().toISOString(), main, orders: { [prev]: oPrev, [ym]: oNow } });
     }
@@ -163,7 +166,7 @@ module.exports = wrap(async (req, res) => {
       return send(res, 200, {
         today: day, members, meals, renewals: d.renewals.slice(-500), audit: d.audit.slice(-100).reverse(),
         orders: [...oPrev.orders, ...oNow.orders].slice(-3000),
-        feedKey: auth.feedKey(d.feedV || 1), feedOff: !!d.feedOff, feedMask: !!d.feedMask, feedLog: (d.feedLog || []).slice(0, 15), pwChanged: (d.ownerPw || {}).t || 0, mfaRecoveryLeft: ((d.ownerMfa || {}).recovery || []).length,
+        pushKey: push.publicKey(), pushDevices: Object.entries(d.pushSubs || {}).map(([id, x]) => ({ id, label: x.label, t: x.t })), feedKey: auth.feedKey(d.feedV || 1), feedOff: !!d.feedOff, feedMask: !!d.feedMask, feedLog: (d.feedLog || []).slice(0, 15), pwChanged: (d.ownerPw || {}).t || 0, mfaRecoveryLeft: ((d.ownerMfa || {}).recovery || []).length,
       });
     }
 
@@ -306,6 +309,37 @@ module.exports = wrap(async (req, res) => {
       const token = await db.update(d => { d.ownerPw = h; auth.endSessions(d, 'o', 'owner'); audit(d, 'owner password changed'); return auth.newSession(d, 'o', 'owner', { mfa: true }); });
       auth.setCookie(res, 'o', token);
       return send(res, 200, { ok: true });
+    }
+
+    if (a === 'push-subscribe') { // this phone wants an alert for every new order
+      if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
+      const b = parse(S.pushSub, body), sub = push.validSub(b.sub);
+      if (!sub) return send(res, 400, { error: 'This browser cannot get alerts. Use Chrome on Android, or Safari on iPhone from the home-screen icon.' });
+      const id = push.idOf(sub.endpoint);
+      const n = await db.update(d => {
+        d.pushSubs = d.pushSubs || {};
+        d.pushSubs[id] = { sub, label: clean(b.label || 'Phone', 60), t: new Date().toISOString() };
+        const ids = Object.keys(d.pushSubs).sort((x, y) => d.pushSubs[y].t.localeCompare(d.pushSubs[x].t));
+        for (const old of ids.slice(10)) delete d.pushSubs[old];
+        audit(d, 'order alerts on', '', d.pushSubs[id].label);
+        return Object.keys(d.pushSubs).length;
+      });
+      return send(res, 200, { ok: true, id, devices: n });
+    }
+    if (a === 'push-unsubscribe') {
+      if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
+      const b = parse(S.pushOff, body), id = push.idOf(b.endpoint);
+      await db.update(d => { if (d.pushSubs && d.pushSubs[id]) { delete d.pushSubs[id]; audit(d, 'order alerts off'); } });
+      return send(res, 200, { ok: true });
+    }
+    if (a === 'push-test') {
+      if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
+      if (req.limit('pushtest', 5, 10 * 60e3)) return send(res, 429, { error: 'Wait a few minutes before the next test.' });
+      const subs = d0.pushSubs || {};
+      if (!Object.keys(subs).length) return send(res, 400, { error: 'No phone has alerts on yet.' });
+      const gone = await push.send(subs, { title: 'Test alert · Healthy Hub', body: 'Order alerts work on this phone. New orders will ring like this.', tag: 'test', url: '/owner.html#orders' });
+      if (gone.length) await db.update(d => { for (const id of gone) delete d.pushSubs[id]; });
+      return send(res, 200, { ok: true, sent: Object.keys(subs).length - gone.length });
     }
 
     if (a === 'feed-settings') { // switch the live Excel link off/on, or hide full phone numbers in it

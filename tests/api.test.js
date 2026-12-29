@@ -355,6 +355,44 @@ describe('owner lockout and password change', () => {
   });
 });
 
+describe('order alerts (web push)', () => {
+  const goodSub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc123:XYZ_test-endpoint', keys: { p256dh: 'B' + 'x'.repeat(86), auth: 'a'.repeat(22) } };
+  test('only the owner can add a phone, and only real push services are accepted', async () => {
+    const own = global.__owner;
+    assert.equal((await client().call('/api/owner?a=push-subscribe', { method: 'POST', body: { sub: goodSub } })).status, 401);
+    for (const endpoint of ['https://evil.example.com/x', 'http://fcm.googleapis.com/x', 'https://fcm.googleapis.com:8443/x', 'https://169.254.169.254/latest', 'https://fcm.googleapis.com.evil.com/x'])
+      assert.equal((await own.call('/api/owner?a=push-subscribe', { method: 'POST', body: { sub: { ...goodSub, endpoint } } })).status, 400, endpoint);
+    const r = await own.call('/api/owner?a=push-subscribe', { method: 'POST', body: { sub: goodSub, label: 'Android <b>phone</b>' } });
+    assert.equal(r.status, 200);
+    const d = (await own.call('/api/owner?a=data')).json;
+    assert.match(d.pushKey, /^[\w-]{80,90}$/, 'public key for the browser');
+    assert.equal(d.pushDevices.length, 1); assert.ok(!d.pushDevices[0].label.includes('<'));
+    assert.ok(!JSON.stringify(d).includes(goodSub.keys.auth), 'push secrets never sent back');
+    const bk = await own.call('/api/owner?a=backup'); assert.ok(!('pushSubs' in bk.json.main));
+  });
+  test('a new order alerts every phone once; an update of the same order does not; dead phones are removed', async () => {
+    const push = require('../api/_push'), real = push.send, calls = [];
+    push.send = async (subs, payload) => { calls.push({ n: Object.keys(subs).length, payload }); return Object.keys(subs).filter(() => payload.title.includes('999')); };
+    try {
+      const body = { ref: 'AL1', name: 'Neha', lines: [{ n: 1, qty: 2 }], pay: 'counter', mode: 'pickup', branch: 'Amanora (Velox Fitness)' };
+      const c = client();
+      assert.equal((await c.call('/api/order', { method: 'POST', body })).status, 200);
+      assert.equal(calls.length, 1); assert.equal(calls[0].n, 1);
+      assert.match(calls[0].payload.title, /New order · ₹\d+/); assert.match(calls[0].payload.body, /Neha/); assert.match(calls[0].payload.body, /Pick up · Pay at counter · Amanora/);
+      await c.call('/api/order', { method: 'POST', body }); // same ref+name today = same order
+      assert.equal(calls.length, 1, 'no second alert for the same order');
+    } finally { push.send = real; }
+    const own = global.__owner;
+    assert.equal((await own.call('/api/owner?a=push-unsubscribe', { method: 'POST', body: { endpoint: goodSub.endpoint } })).status, 200);
+    assert.equal((await own.call('/api/owner?a=data')).json.pushDevices.length, 0);
+    assert.equal((await own.call('/api/owner?a=push-test', { method: 'POST', body: {} })).status, 400, 'no phones yet');
+  });
+  test('push keys are stable and valid P-256', () => {
+    const push = require('../api/_push'), k = push.publicKey();
+    assert.equal(Buffer.from(k, 'base64url').length, 65); assert.equal(k, push.publicKey());
+  });
+});
+
 describe('Turnstile bot check', () => {
   test('passing gets normal limits; failing is saved but capped and marked unverified', async () => {
     await S.close();

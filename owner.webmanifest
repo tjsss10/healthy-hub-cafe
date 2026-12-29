@@ -1,0 +1,17 @@
+{
+  "id": "/owner",
+  "name": "Healthy Hub Owner",
+  "short_name": "HH Owner",
+  "description": "Orders, pass members and order alerts for The Healthy Hub Cafe.",
+  "start_url": "/owner",
+  "scope": "/owner",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1D4A2D",
+  "theme_color": "#1D4A2D",
+  "icons": [
+    { "src": "/assets/brand/owner-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/brand/owner-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/brand/owner-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -94,7 +94,7 @@ async function update(fn, { path: PATH = MAIN } = {}) {
 const ordersPath = ym => `db/orders-${ym}.json`;
 
 // Backups: one private file per day under backups/, kept 35 days. No session hashes or authenticator secret inside.
-const strip = d => { const { sessions, ownerMfa, ownerMfaPending, ownerLock, ownerPw, ...rest } = d; return rest; };
+const strip = d => { const { sessions, ownerMfa, ownerMfaPending, ownerLock, ownerPw, pushSubs, ...rest } = d; return rest; };
 async function snapshot(today, prevMonth) {
   const ym = today.slice(0, 7);
   const [main, oNow, oPrev] = await Promise.all([readRaw(MAIN), readRaw(ordersPath(ym)), readRaw(ordersPath(prevMonth))]);
@@ -120,7 +120,7 @@ async function pruneBackups(keepDays = 35) {
 // authenticator are kept, so the owner stays logged in.
 async function restore(snap) {
   if (!snap || snap.kind !== 'healthy-hub-backup' || !snap.main) throw new Error('Not a Healthy Hub backup file');
-  await update(d => { const keep = { sessions: d.sessions, ownerMfa: d.ownerMfa, ownerLock: d.ownerLock, ownerPw: d.ownerPw }; for (const k of Object.keys(d)) delete d[k]; Object.assign(d, normalise(snap.main, MAIN), keep); });
+  await update(d => { const keep = { sessions: d.sessions, ownerMfa: d.ownerMfa, ownerLock: d.ownerLock, ownerPw: d.ownerPw, pushSubs: d.pushSubs }; for (const k of Object.keys(d)) delete d[k]; Object.assign(d, normalise(snap.main, MAIN), keep); });
   for (const [ym, o] of Object.entries(snap.orders || {})) if (/^\d{4}-\d{2}$/.test(ym)) await update(d => { d.orders = (o && o.orders) || []; }, { path: ordersPath(ym) });
 }
 

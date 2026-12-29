@@ -86,7 +86,12 @@
   /* ---------- data ---------- */
   async function load() {
     if (!S.data) app.innerHTML = '<div class="empty" style="margin-top:30px">Loading…</div>';
-    try { S.data = await api('data'); S.at = new Date(); render(); }
+    try {
+      const before = S.data ? new Set((S.data.orders || []).map(o => o.id)) : null;
+      S.data = await api('data'); S.at = new Date(); render();
+      if (before && (S.data.orders || []).some(o => !before.has(o.id))) chime();
+      if (!P.checked) checkPush();
+    }
     catch (e) { if (S.data !== null || !/log in/i.test(e.message)) app.innerHTML = `<div class="err" style="margin-top:30px">${esc(e.message)}</div>`; }
   }
 
@@ -143,6 +148,77 @@
   }
 
   const payTxt = { online: 'Paid online', upi: 'UPI', counter: 'At counter' };
+  /* ---------- order alerts on this phone (Web Push) ---------- */
+  const PUSH_OK = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const P = { sub: null, checked: false, busy: false, install: null };
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); P.install = e; if ($('#alerts')) $('#alerts').outerHTML = alertsBar(); });
+  window.addEventListener('appinstalled', () => { P.install = null; toast('HH Owner added to your home screen'); if ($('#alerts')) $('#alerts').outerHTML = alertsBar(); });
+  const swReady = () => navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready);
+  const u8 = b64 => { const s = atob((b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+  const subId = async ep => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ep)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+  const deviceName = () => (IOS ? 'iPhone' : /Android/i.test(navigator.userAgent) ? 'Android phone' : 'Computer') + ' · ' + new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  async function checkPush() { // is this phone already getting alerts? Re-register quietly if the server forgot it.
+    if (!PUSH_OK || !S.data) return;
+    try {
+      const reg = await swReady(); P.sub = await reg.pushManager.getSubscription(); P.checked = true;
+      if (P.sub && Notification.permission === 'granted') {
+        const id = await subId(P.sub.endpoint);
+        if (!(S.data.pushDevices || []).some(x => x.id === id)) { await api('push-subscribe', { sub: P.sub.toJSON(), label: deviceName() }); S.data.pushDevices = [...(S.data.pushDevices || []), { id, label: deviceName(), t: new Date().toISOString() }]; }
+      }
+    } catch (e) { P.checked = true; }
+    if (S.tab === 'orders' && $('#alerts')) $('#alerts').outerHTML = alertsBar();
+  }
+  function alertsBar() {
+    const on = P.sub && PUSH_OK && Notification.permission === 'granted', n = (S.data.pushDevices || []).length;
+    let body;
+    if (!PUSH_OK && IOS && !STANDALONE) body = `<b>🔔 Order alerts on iPhone:</b> tap <b>Share</b> → <b>Add to Home Screen</b>, open <b>HH Owner</b> from the home screen and log in, then turn alerts on here. (iPhone allows alerts only from the home-screen app.)`;
+    else if (!PUSH_OK) body = `<b>🔔 Order alerts</b> don't work in this browser. Use <b>Chrome</b> on Android, or Safari on iPhone from the home-screen icon.`;
+    else if (Notification.permission === 'denied') body = `<b>🔔 Alerts are blocked</b> for this site. Open the browser's site settings → <b>Notifications</b> → <b>Allow</b>, then reload.`;
+    else if (on) body = `<b>🔔 Order alerts are ON on this phone.</b> Every new order rings here, even when the app is closed.${n > 1 ? ` (${n} phones get alerts)` : ''}
+        <span style="display:inline-flex;gap:6px;margin-left:6px"><button class="act t" id="pTest">Send test</button><button class="act" id="pOff">Turn off</button></span>`;
+    else body = `<b>🔔 Get a ring for every new order</b> on this phone, even when the app is closed.${n ? ` (${n} other phone${n > 1 ? 's' : ''} already get alerts)` : ''}
+        <button class="act t" id="pOn" style="margin-left:6px">Turn on alerts</button>`;
+    const inst = P.install && !STANDALONE ? `<br><button class="act" id="pInstall" style="margin-top:6px">📲 Add HH Owner app to home screen</button>` : '';
+    return `<p id="alerts" class="s" style="margin:0 0 12px;padding:10px 14px;border-radius:12px;background:${on ? '#E7F2E4' : '#FFF4E0'};line-height:1.6">${body}${inst}</p>`;
+  }
+  async function pushOn() {
+    if (P.busy) return; P.busy = true;
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error('Alerts were not allowed. Allow notifications for this site and try again.');
+      const reg = await swReady();
+      P.sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(S.data.pushKey) });
+      const r = await api('push-subscribe', { sub: P.sub.toJSON(), label: deviceName() });
+      S.data.pushDevices = [...(S.data.pushDevices || []).filter(x => x.id !== r.id), { id: r.id, label: deviceName(), t: new Date().toISOString() }];
+      toast('Order alerts are on. Sending a test…');
+      await api('push-test', {}).catch(() => {});
+    } catch (e) { toast(e.message || 'Could not turn alerts on', true); }
+    P.busy = false; if ($('#alerts')) $('#alerts').outerHTML = alertsBar();
+  }
+  async function pushOff() {
+    try { if (P.sub) { const ep = P.sub.endpoint; await P.sub.unsubscribe().catch(() => {}); await api('push-unsubscribe', { endpoint: ep }); const id = await subId(ep); S.data.pushDevices = (S.data.pushDevices || []).filter(x => x.id !== id); } P.sub = null; toast('Alerts are off on this phone'); }
+    catch (e) { toast(e.message, true); }
+    if ($('#alerts')) $('#alerts').outerHTML = alertsBar();
+  }
+  // a short two-note chime when a new order arrives while the dashboard is open
+  let AC = null;
+  function chime() {
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      [[880, 0], [1320, .18]].forEach(([f, at]) => { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = f; o.type = 'sine';
+        g.gain.setValueAtTime(0.0001, AC.currentTime + at); g.gain.exponentialRampToValueAtTime(0.35, AC.currentTime + at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + at + 0.5);
+        o.connect(g).connect(AC.destination); o.start(AC.currentTime + at); o.stop(AC.currentTime + at + 0.55); });
+    } catch (e) {}
+    try { navigator.vibrate && navigator.vibrate([200, 80, 200]); } catch (e) {}
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+    const m = e.data || {};
+    if (m.hh === 'order' && S.data) { if (m.tag !== 'test') { chime(); toast('New order!'); } load(); }
+    if (m.hh === 'open-orders' && S.data) { S.tab = 'orders'; load(); }
+  });
+
   function paneOrders() {
     const d = S.data;
     let rows = (d.orders || []).slice().reverse();
@@ -150,7 +226,7 @@
     if (S.ordDay === 'open') rows = rows.filter(o => o.status !== 'paid' && o.status !== 'cancelled');
     if (S.ordBranch !== 'all') rows = rows.filter(o => (o.branch || '').startsWith(S.ordBranch));
     const sum = rows.filter(o => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0);
-    $('#pane').innerHTML = `
+    $('#pane').innerHTML = `${alertsBar()}
       <div class="bar">${[['today', 'Today'], ['open', 'Money not confirmed'], ['all', 'Last 2 months']].map(([k, v]) => `<button class="chip ${S.ordDay === k ? 'on' : ''}" data-od="${k}">${v}</button>`).join('')}
         <select class="in" id="oBr" style="flex:0 1 230px;height:38px">${[['all', 'All branches'], ...H.branches.map(b => [b.name, b.label])].map(([k, v]) => `<option value="${k}" ${S.ordBranch === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <p style="margin:-4px 0 12px;font-weight:800;color:var(--green)">${rows.length} order${rows.length === 1 ? '' : 's'} · ${inr(sum)}</p>
@@ -360,6 +436,14 @@
       try { await api('undo', { id: ud.dataset.undo }); toast('Meal returned to the pass'); load(); } catch (er) { toast(er.message, true); }
     }
   });
+  document.addEventListener('click', e => {
+    if (e.target.closest('#pOn')) pushOn();
+    else if (e.target.closest('#pOff')) pushOff();
+    else if (e.target.closest('#pInstall') && P.install) { P.install.prompt(); P.install.userChoice.finally(() => { P.install = null; if ($('#alerts')) $('#alerts').outerHTML = alertsBar(); }); }
+    else if (e.target.closest('#pTest')) api('push-test', {}).then(r => toast(`Test sent to ${r.sent} phone${r.sent === 1 ? '' : 's'}`)).catch(er => toast(er.message, true));
+  });
+  if (/orders/.test(location.hash)) S.tab = 'orders';
+  if ('serviceWorker' in navigator && location.protocol === 'https:') swReady().catch(() => {});
   $('#refresh').onclick = () => load();
   $('#logout').onclick = async () => { try { await api('logout', {}); } catch (e) {} S.data = null; login(); };
   setInterval(() => { if (S.data && document.visibilityState === 'visible' && $('#mod').hidden && (S.tab === 'members' || S.tab === 'meals' || S.tab === 'orders')) load(); }, 180000);

@@ -8,6 +8,22 @@ const { menu, enabled, rzp, priceOf, clean } = require('./_lib');
 const { wrap, send, human } = require('./_guard');
 const db = require('./_db');
 const P = require('./_pass');
+const push = require('./_push');
+
+const payTxt = { online: 'Paid online', upi: 'UPI — check Paytm', counter: 'Pay at counter' };
+const modeTxt = { pickup: 'Pick up', dine: 'Dine in', delivery: 'Delivery' };
+async function alertOwner(o) {
+  const d = await db.load();
+  const subs = d.pushSubs || {};
+  if (!Object.keys(subs).length) return;
+  const items = o.items.map(i => `${i.n === 'C' ? '' : '#' + i.n + ' '}${i.name} ×${i.qty}`).join(', ');
+  const gone = await push.send(subs, {
+    title: `New order · ₹${o.total}${o.verified === false ? ' · unverified' : ''}`,
+    body: `${o.name} · ${items}`.slice(0, 220) + `\n${modeTxt[o.mode] || ''} · ${payTxt[o.pay] || ''} · ${(o.branch || '').split(' (')[0]}`,
+    tag: o.id, url: '/owner.html#orders', t: Date.now(),
+  });
+  if (gone.length) await db.update(dd => { for (const id of gone) if (dd.pushSubs) delete dd.pushSubs[id]; }).catch(() => {});
+}
 
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) return send(res, 503, { error: 'Storage is not connected.' });
@@ -42,8 +58,9 @@ module.exports = wrap(async (req, res) => {
         items, qty: items.reduce((s, i) => s + i.qty, 0), total, verified: ok, pay, payId: payId || o.payId || '', status: o.status || (pay === 'online' ? 'paid' : 'open') });
       if (pay === 'online') o.status = 'paid';
       if (!old) { if (d.orders.length >= 5000) throw Object.assign(new Error('Too many orders this month.'), { status: 429 }); d.orders.push(o); }
-      return o;
+      return { ...o, isNew: !old };
     }, { path: db.ordersPath(day.slice(0, 7)) });
+    if (row.isNew) await alertOwner(row).catch(() => {}); // the kitchen hears about it at once
     send(res, 200, { ok: true, id: row.id, total: row.total });
   } catch (e) { if (!e.status) throw e; send(res, e.status, { error: e.message }); }
 }, { name: 'order', methods: ['POST'], rate: [30, 60e3] });
