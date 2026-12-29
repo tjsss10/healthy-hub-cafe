@@ -1,0 +1,25 @@
+# Runs on every push and pull request. Vercel builds every push too, so a red run here means:
+# do not promote that deployment (and roll back if it is already live — see post-deploy.yml).
+name: Tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Known weaknesses in packages (npm audit)
+        run: npm audit --omit=dev --audit-level=moderate
+      - name: Security and business-rule tests (node:test)
+        run: npm test
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Real-browser tests (CSP, attack text, framing, logins)
+        run: npm run test:browser
