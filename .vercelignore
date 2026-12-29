@@ -4,3 +4,6 @@ docs
 .github
 node_modules
 *.md
+# Razorpay is not used: these two endpoints are not deployed
+api/pay-order.js
+api/pay-verify.js

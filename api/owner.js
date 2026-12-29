@@ -29,6 +29,8 @@ const Phone = z.string().max(16);
 const Id = z.string().regex(/^[a-f0-9]{10}$/);
 const S = {
   login: z.object({ password: z.string().min(1).max(200) }),
+  newPw: z.object({ current: z.string().min(1).max(200), next: z.string().min(10).max(200) }),
+  feedSet: z.object({ off: z.boolean().optional(), mask: z.boolean().optional() }),
   code: z.object({ ticket: z.string().max(400), code: z.string().max(20) }),
   add: z.object({ name: z.string().min(1).max(60), phone: Phone, plan: z.string().max(20), start: z.string().max(10).optional(), paid: z.coerce.number().min(0).max(100000).optional(), branch: z.string().max(80).optional(), pin: z.string().max(4).optional() }),
   edit: z.object({ phone: Phone, name: z.string().max(60).optional(), plan: z.string().max(20).optional(), branch: z.string().max(80).optional(), active: z.boolean().optional() }),
@@ -41,8 +43,26 @@ const S = {
   orderPaid: z.object({ id: Id, ym: z.string().regex(/^\d{4}-\d{2}$/).optional(), paid: z.boolean().optional() }),
 };
 const parse = (schema, body) => { const r = schema.safeParse(body); if (!r.success) throw P.err(400, 'Please check the details and try again.'); return r.data; };
-const lockedFor = d => { const l = d.ownerLock || {}; return l.until && l.until > Date.now() ? Math.ceil((l.until - Date.now()) / 60000) : 0; };
-const failOwner = async (what) => { await db.update(d => { const l = d.ownerLock || { fails: 0 }; l.fails = (l.fails || 0) + 1; if (l.fails >= 5) { l.until = Date.now() + 15 * 60e3; l.fails = 0; } d.ownerLock = l; audit(d, what); }); await new Promise(r => setTimeout(r, 700)); };
+// Wrong tries lock the device that made them (5 tries → 15 minutes), so a stranger can't lock the owner out.
+// Only a flood from many places (30 wrong tries within an hour) locks the login for everyone, for 15 minutes.
+const lockedFor = (d, ip) => {
+  const l = d.ownerLock || {}, mine = (l.ips || {})[ip] || {}, now = Date.now();
+  const until = Math.max(l.until || 0, mine.until || 0);
+  return until > now ? Math.ceil((until - now) / 60000) : 0;
+};
+const failOwner = async (what, ip) => {
+  await db.update(d => {
+    const now = Date.now(), l = d.ownerLock || {}; l.ips = l.ips || {};
+    for (const [k, v] of Object.entries(l.ips)) if ((v.at || 0) < now - 3600e3 && (v.until || 0) < now) delete l.ips[k];
+    const m = l.ips[ip] || { fails: 0 }; m.fails = (m.fails || 0) + 1; m.at = now;
+    if (m.fails >= 5) { m.until = now + 15 * 60e3; m.fails = 0; }
+    l.ips[ip] = m;
+    l.recent = [...(l.recent || []).filter(t => t > now - 3600e3), now];
+    if (l.recent.length >= 30) { l.until = now + 15 * 60e3; l.recent = []; }
+    d.ownerLock = l; audit(d, what);
+  });
+  await new Promise(r => setTimeout(r, 700));
+};
 // Owner lost the phone with the authenticator: set OWNER_MFA_RESET to today's date (YYYY-MM-DD) in Vercel and redeploy.
 // The next login sets up a new authenticator; after that the old date has no effect.
 const mustSetUp = d => { const m = d.ownerMfa; if (!m || !m.secret) return true; const r = process.env.OWNER_MFA_RESET || ''; return /^\d{4}-\d{2}-\d{2}$/.test(r) && r === P.today() && m.enrolledAt < Date.parse(r + 'T00:00:00+05:30'); };
@@ -58,9 +78,9 @@ module.exports = wrap(async (req, res) => {
       if (req.limit('login', 10, 15 * 60e3)) return send(res, 429, { error: 'Too many tries from this device. Please wait 15 minutes.' });
       const b = parse(S.login, body);
       const d0 = await db.load({ fresh: true });
-      const mins = lockedFor(d0);
+      const mins = lockedFor(d0, req.ipTag);
       if (mins) return send(res, 429, { error: `Too many wrong tries. Try again in ${mins} minutes.` });
-      if (!auth.ownerPasswordOk(b.password)) { await failOwner('owner login failed'); log('warn', 'owner_login_failed', { ip: req.ipTag }); return send(res, 401, { error: 'Wrong password.' }); }
+      if (!auth.ownerPasswordOk(b.password, d0)) { await failOwner('owner login failed', req.ipTag); log('warn', 'owner_login_failed', { ip: req.ipTag }); return send(res, 401, { error: 'Wrong password.' }); }
       if (!mustSetUp(d0)) return send(res, 200, { step: 'code', ticket: auth.ticket({ s: 'mfa' }) });
       // First login (or reset): make a new authenticator secret, kept sealed until a code proves it works
       const secret = auth.newTotpSecret();
@@ -74,7 +94,7 @@ module.exports = wrap(async (req, res) => {
       const t = auth.readTicket(b.ticket);
       if (!t || !['mfa', 'setup'].includes(t.s)) return send(res, 401, { error: 'That took too long. Enter the password again.' });
       const d0 = await db.load({ fresh: true });
-      const mins = lockedFor(d0);
+      const mins = lockedFor(d0, req.ipTag);
       if (mins) return send(res, 429, { error: `Too many wrong tries. Try again in ${mins} minutes.` });
       let out = {};
       const token = await db.update(d => {
@@ -98,11 +118,11 @@ module.exports = wrap(async (req, res) => {
             m.recovery.splice(i, 1); audit(d, 'recovery code used', '', `${m.recovery.length} left`); out.recoveryLeft = m.recovery.length;
           }
         }
-        d.ownerLock = { fails: 0, until: 0 };
+        { const l = d.ownerLock || {}; if (l.ips) delete l.ips[req.ipTag]; d.ownerLock = l; }
         audit(d, 'owner logged in');
         return auth.newSession(d, 'o', 'owner', { mfa: true });
       });
-      if (!token) { await failOwner('owner code wrong'); return send(res, 401, { error: 'That code is not right. Use the newest 6-digit code from the authenticator app.' }); }
+      if (!token) { await failOwner('owner code wrong', req.ipTag); return send(res, 401, { error: 'That code is not right. Use the newest 6-digit code from the authenticator app.' }); }
       auth.setCookie(res, 'o', token);
       return send(res, 200, { ok: true, ...out });
     }
@@ -128,7 +148,7 @@ module.exports = wrap(async (req, res) => {
     if (a === 'backup') {
       const ym = P.today().slice(0, 7), prev = P.addDays(ym + '-01', -1).slice(0, 7);
       const [oNow, oPrev] = await Promise.all([db.load({ fresh: true, path: db.ordersPath(ym) }), db.load({ path: db.ordersPath(prev) })]);
-      const { sessions, ownerMfa, ownerMfaPending, ownerLock, ...main } = d0;
+      const { sessions, ownerMfa, ownerMfaPending, ownerLock, ownerPw, ...main } = d0;
       res.setHeader('Content-Disposition', `attachment; filename="healthy-hub-backup-${P.today()}.json"`);
       return send(res, 200, { kind: 'healthy-hub-backup', v: 1, at: new Date().toISOString(), main, orders: { [prev]: oPrev, [ym]: oNow } });
     }
@@ -143,7 +163,7 @@ module.exports = wrap(async (req, res) => {
       return send(res, 200, {
         today: day, members, meals, renewals: d.renewals.slice(-500), audit: d.audit.slice(-100).reverse(),
         orders: [...oPrev.orders, ...oNow.orders].slice(-3000),
-        feedKey: auth.feedKey(d.feedV || 1), mfaRecoveryLeft: ((d.ownerMfa || {}).recovery || []).length,
+        feedKey: auth.feedKey(d.feedV || 1), feedOff: !!d.feedOff, feedMask: !!d.feedMask, feedLog: (d.feedLog || []).slice(0, 15), pwChanged: (d.ownerPw || {}).t || 0, mfaRecoveryLeft: ((d.ownerMfa || {}).recovery || []).length,
       });
     }
 
@@ -276,8 +296,31 @@ module.exports = wrap(async (req, res) => {
       return send(res, 200, { ok: true });
     }
 
+    if (a === 'change-password') { // needs the current password too; every other device is logged out
+      if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
+      if (req.limit('pw', 5, 15 * 60e3)) return send(res, 429, { error: 'Too many tries. Please wait 15 minutes.' });
+      const b = parse(S.newPw, body);
+      if (!auth.ownerPasswordOk(b.current, d0)) { await failOwner('password change: wrong current password', req.ipTag); return send(res, 401, { error: 'The current password is wrong.' }); }
+      if (b.next === b.current) return send(res, 400, { error: 'Pick a password you have not used here before.' });
+      const h = auth.ownerPassHash(b.next);
+      const token = await db.update(d => { d.ownerPw = h; auth.endSessions(d, 'o', 'owner'); audit(d, 'owner password changed'); return auth.newSession(d, 'o', 'owner', { mfa: true }); });
+      auth.setCookie(res, 'o', token);
+      return send(res, 200, { ok: true });
+    }
+
+    if (a === 'feed-settings') { // switch the live Excel link off/on, or hide full phone numbers in it
+      if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
+      const b = parse(S.feedSet, body);
+      const r = await db.update(d => {
+        if (typeof b.off === 'boolean') { d.feedOff = b.off; audit(d, b.off ? 'Excel link switched off' : 'Excel link switched on'); }
+        if (typeof b.mask === 'boolean') { d.feedMask = b.mask; audit(d, b.mask ? 'Excel link hides phone numbers' : 'Excel link shows phone numbers'); }
+        return { feedOff: !!d.feedOff, feedMask: !!d.feedMask };
+      });
+      return send(res, 200, r);
+    }
+
     if (a === 'feed-rotate') {
-      const v = await db.update(d => { d.feedV = (d.feedV || 1) + 1; audit(d, 'Excel link changed'); return d.feedV; });
+      const v = await db.update(d => { d.feedV = (d.feedV || 1) + 1; d.feedLog = []; audit(d, 'Excel link changed'); return d.feedV; });
       return send(res, 200, { feedKey: auth.feedKey(v) });
     }
 

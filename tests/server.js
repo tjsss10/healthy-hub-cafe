@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..');
 function start({ port = 0, gateway = false, turnstile = false, env = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hh-'));
   Object.assign(process.env, { HH_LOCAL_DB: path.join(dir, 'cafe.json'), SESSION_SECRET: 'test-secret-' + crypto.randomBytes(4).toString('hex'), OWNER_PASSWORD: 'owner-test-pw-long' }, env);
-  if (gateway) Object.assign(process.env, { RAZORPAY_KEY_ID: 'rzp_test_FAKE123', RAZORPAY_KEY_SECRET: 'fake_secret_abc' });
+  if (gateway) Object.assign(process.env, { RAZORPAY_KEY_ID: 'rzp_test_FAKE123', RAZORPAY_KEY_SECRET: 'fake_secret_abc', PAYMENT_GATEWAY: 'razorpay' });
   else { delete process.env.RAZORPAY_KEY_ID; delete process.env.RAZORPAY_KEY_SECRET; }
   if (turnstile) Object.assign(process.env, { TURNSTILE_SECRET: 'ts-secret', TURNSTILE_SITE_KEY: 'ts-site' }); else { delete process.env.TURNSTILE_SECRET; delete process.env.TURNSTILE_SITE_KEY; }
   for (const k of Object.keys(require.cache)) if (k.startsWith(path.join(ROOT, 'api'))) delete require.cache[k];

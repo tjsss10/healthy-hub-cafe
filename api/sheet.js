@@ -3,7 +3,7 @@
 //   GET /api/sheet?k=<live key>&f=csv&tab=members|meals|renewals|daily
 // The owner dashboard shows the live link; Excel's Data → From Web uses it and refreshes by itself.
 const { menu } = require('./_lib');
-const { wrap, send } = require('./_guard');
+const { wrap, send, log, anon, clientIp } = require('./_guard');
 const db = require('./_db');
 const auth = require('./_auth');
 const P = require('./_pass');
@@ -13,7 +13,10 @@ const fmtDT = iso => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata'
 const dateOnly = ymd => { if (!ymd) return null; const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
 const istParts = iso => { const s = new Date(new Date(iso).getTime() + 5.5 * 3600e3).toISOString(); return { day: s.slice(0, 10), time: s.slice(11, 16) }; };
 
-function build(d, orders = []) {
+// Phone numbers can be shortened in the shared Excel link (98xxxxx210), so a leaked link shows less.
+const maskPhone = v => { const s = String(v || ''); return s.length >= 8 ? s.slice(0, 2) + 'xxxxx' + s.slice(-3) : s; };
+function build(d, orders = [], opts = {}) {
+  const ph = opts.mask ? maskPhone : (v => v);
   const H = menu();
   const planName = id => (H.plans.find(p => p.id === id) || {}).name || id;
   const order = { active: 0, 'used up': 1, expired: 2, paused: 3 };
@@ -32,12 +35,12 @@ function build(d, orders = []) {
     planName, members, meals, renewals, daily, ords, live: ords.filter(o => o.status !== 'cancelled'),
     tables: {
       members: { head: ['Name', 'Phone', 'Plan', 'Status', 'Meals left', 'Used', 'Total', 'Start', 'Expires', 'Days left', 'Branch', 'Paid (₹)'],
-        rows: members.map(m => [m.name, m.phone, planName(m.plan), m.state[0].toUpperCase() + m.state.slice(1), m.left, m.mealsUsed, m.mealsTotal, dateOnly(m.start), dateOnly(m.expires), m.daysLeft, m.branch || '', m.paid || 0]) },
+        rows: members.map(m => [m.name, ph(m.phone), planName(m.plan), m.state[0].toUpperCase() + m.state.slice(1), m.left, m.mealsUsed, m.mealsTotal, dateOnly(m.start), dateOnly(m.expires), m.daysLeft, m.branch || '', m.paid || 0]) },
       meals: { head: ['Date', 'Time', 'Name', 'Phone', 'Plan', 'Meal', 'Dish No.', 'Dish', 'Protein (g)', 'Extras', 'Extras (₹)', 'Extras paid', 'Branch', 'Logged by'],
-        rows: meals.map(x => { const t = istParts(x.t); return [dateOnly(t.day), t.time, x.name, x.phone, planName(x.plan), `${x.no} of ${x.of}`, x.n, x.dish, x.pg || '', (x.extras || []).map(e => e.name).join(', '), x.extrasAmt || 0,
+        rows: meals.map(x => { const t = istParts(x.t); return [dateOnly(t.day), t.time, x.name, ph(x.phone), planName(x.plan), `${x.no} of ${x.of}`, x.n, x.dish, x.pg || '', (x.extras || []).map(e => e.name).join(', '), x.extrasAmt || 0,
           ({ none: '—', due: 'DUE', 'upi-claimed': 'UPI (check Paytm)', 'paid-online': 'Paid online', 'paid-counter': 'Received' })[x.extrasStatus] || x.extrasStatus, x.branch || '', x.by === 'counter' ? 'Counter' : 'Member app']; }) },
       renewals: { head: ['Date', 'Name', 'Phone', 'Plan', 'Type', 'Meals', 'Carried over', 'Paid (₹)', 'Start', 'Expires'],
-        rows: renewals.map(r => [dateOnly(istParts(r.t).day), r.name, r.phone, planName(r.plan), r.kind === 'new' ? 'New' : 'Renewal', r.meals, r.carried || 0, r.paid || 0, dateOnly(r.start), dateOnly(r.expires)]) },
+        rows: renewals.map(r => [dateOnly(istParts(r.t).day), r.name, ph(r.phone), planName(r.plan), r.kind === 'new' ? 'New' : 'Renewal', r.meals, r.carried || 0, r.paid || 0, dateOnly(r.start), dateOnly(r.expires)]) },
       orders: { head: ['Date', 'Time', 'Ref', 'Name', 'Items', 'Qty', 'Total (₹)', 'Payment', 'Money received', 'Branch', 'Type'],
         rows: ords.map(o => { const t = istParts(o.t); return [dateOnly(t.day), t.time, o.ref, o.name,
           o.items.map(i => `${i.n === 'C' ? '' : '#' + i.n + ' '}${i.name} ×${i.qty}${i.addons ? ' + ' + i.addons : ''}`).join('; '), o.qty, o.total,
@@ -47,9 +50,9 @@ function build(d, orders = []) {
   };
 }
 
-async function xlsx(d, orders = []) {
+async function xlsx(d, orders = [], opts = {}) {
   const ExcelJS = require('exceljs');
-  const B = build(d, orders);
+  const B = build(d, orders, opts);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'The Healthy Hub Cafe app'; wb.created = new Date();
   const font = { name: 'Calibri', size: 11, color: { argb: 'FF1F2A22' } };
@@ -135,30 +138,46 @@ async function xlsx(d, orders = []) {
   return wb.xlsx.writeBuffer();
 }
 
-function csv(d, tab, orders) {
-  const B = build(d, orders), t = B.tables[tab] || B.tables.members;
+function csv(d, tab, orders, opts = {}) {
+  const B = build(d, orders, opts), t = B.tables[tab] || B.tables.members;
   const cell = v => { if (typeof v === 'string' && /^[=+\-@\t\r]/.test(v)) v = "'" + v; // no spreadsheet formulas from data
     if (v instanceof Date) v = v.toISOString().slice(0, 10); v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   return '\ufeff' + [t.head, ...t.rows].map(r => r.map(cell).join(',')).join('\r\n');
 }
 
 // GET only. Owner session cookie, or the private live key (?k=) that Excel uses. The key can be changed in the dashboard.
+// The live key can also be switched off, and can hide full phone numbers. Every use of the key is remembered
+// (time, app, hashed address) so the owner can see if the link is being opened from somewhere unexpected.
+const appOf = ua => /Microsoft\.Data\.Mashup|PowerQuery|Excel|Microsoft Office/i.test(ua) ? 'Excel'
+  : /Google|Apps ?Script|docs\.google/i.test(ua) ? 'Google Sheets' : /Mozilla/i.test(ua) ? 'Web browser' : 'Other';
 module.exports = wrap(async (req, res) => {
   const q = req.query || {};
+  res.setHeader('Cache-Control', 'no-store, private');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   if (!db.configured()) return send(res, 503, { error: 'Storage is not connected.' });
   try {
-    const d = await db.load();
-    const who = auth.sessionOf(req, d, 'o');
-    if (!((who && who.mfa) || auth.feedOk(String(q.k || ''), d.feedV || 1))) return send(res, 401, { error: 'Owner only' });
+    let d = await db.load();
+    const who = auth.sessionOf(req, d, 'o'), owner = !!(who && who.mfa);
+    const byKey = !owner && auth.feedOk(String(q.k || ''), d.feedV || 1);
+    if (!owner && !byKey) { log('warn', 'sheet_denied', { ip: anon(clientIp(req)) }); return send(res, 401, { error: 'Owner only' }); }
+    if (byKey && d.feedOff) return send(res, 403, { error: 'The live Excel link is switched off. Turn it on in the owner dashboard.' });
+    if (byKey) { // remember this use (at most once every 6 hours per address and app, to save storage writes)
+      const e = { t: new Date().toISOString(), ip: anon(clientIp(req)), app: appOf(String(req.headers['user-agent'] || '')) };
+      const seen = (d.feedLog || []).find(x => x.ip === e.ip && x.app === e.app);
+      if (!seen || Date.now() - Date.parse(seen.t) > 6 * 3600e3) {
+        d = await db.update(dd => { dd.feedLog = [e, ...(dd.feedLog || []).filter(x => !(x.ip === e.ip && x.app === e.app))].slice(0, 40); return dd; }).catch(() => d) || d;
+      }
+    }
+    const opts = { mask: byKey && !!d.feedMask };
     const ym = P.today().slice(0, 7), prev = P.addDays(ym + '-01', -1).slice(0, 7);
     const [oNow, oPrev] = await Promise.all([db.load({ path: db.ordersPath(ym) }), db.load({ path: db.ordersPath(prev) })]);
     const orders = [...oPrev.orders, ...oNow.orders];
-    res.setHeader('Cache-Control', 'no-store');
     if (q.f === 'csv') {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      return res.status(200).send(csv(d, String(q.tab || 'members'), orders));
+      return res.status(200).send(csv(d, String(q.tab || 'members'), orders, opts));
     }
-    const buf = await xlsx(d, orders);
+    const buf = await xlsx(d, orders, opts);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="HealthyHub-Members-${P.today()}.xlsx"`);
     res.status(200).send(Buffer.from(buf));

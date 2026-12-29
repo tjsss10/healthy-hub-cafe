@@ -113,6 +113,7 @@
   function render() {
     $('#refresh').hidden = $('#logout').hidden = false;
     app.innerHTML = kpis() + `
+      ${S.data.pwChanged ? '' : `<p class="s" style="margin:0 0 10px;padding:10px 14px;border-radius:12px;background:#FDECEA;color:#B42318;font-weight:700">Change the owner password before you start: <button class="act t" data-tab="excel">Change it</button></p>`}
       <div class="tabs">${[['orders', 'Orders'], ['members', 'Members'], ['meals', 'Pass meals'], ['add', '+ Add member'], ['excel', 'Excel & backups']].map(([k, v]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}">${v}</button>`).join('')}</div>
       <div id="pane"></div><p class="updated">Updated ${S.at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</p>`;
     ({ orders: paneOrders, members: paneMembers, meals: paneMeals, add: paneAdd, excel: paneExcel })[S.tab]();
@@ -215,11 +216,29 @@
       <a class="btn wa w" target="_blank" rel="noopener" href="https://wa.me/91${m.phone}?text=${encodeURIComponent(msg)}">Send PIN to ${esc(m.name.split(' ')[0])} on WhatsApp</a></div>`;
   }
 
+  // Who has used the live Excel link lately. Each different address is a different device or network.
+  function feedCard() {
+    const log = S.data.feedLog || [], week = Date.now() - 7 * 864e5;
+    const places = new Set(log.filter(x => Date.parse(x.t) > week && x.app !== 'Google Sheets').map(x => x.ip)).size;
+    const browser = log.some(x => Date.parse(x.t) > week && x.app === 'Web browser');
+    const warn = places > 3 || browser;
+    const when = t => new Date(t).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    return `<div class="card"><h3>Excel link safety</h3>
+      ${warn ? `<p class="s" style="color:#B42318;font-weight:700">⚠ The link was opened ${browser ? 'in a web browser' : `from ${places} different places`} this week. If that wasn't you, press “New Excel link” below.</p>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px">
+        <button class="btn ${S.data.feedOff ? 'p' : 'g'}" data-feedset="off" data-v="${S.data.feedOff ? 0 : 1}">${S.data.feedOff ? 'Switch live link ON' : 'Switch live link OFF'}</button>
+        <button class="btn g" data-feedset="mask" data-v="${S.data.feedMask ? 0 : 1}">${S.data.feedMask ? 'Show full phone numbers' : 'Hide phone numbers in the link'}</button></div>
+      <p class="s">Live link: <b>${S.data.feedOff ? 'OFF — only the download button works' : 'ON'}</b> · Phone numbers in the link: <b>${S.data.feedMask ? 'hidden (98xxxxx210)' : 'shown in full'}</b></p>
+      ${log.length ? `<p class="s" style="margin-top:8px"><b>Last used</b></p><div class="scroll"><table class="tbl"><thead><tr><th>When</th><th>App</th><th>Place (coded)</th></tr></thead><tbody>
+        ${log.slice(0, 8).map(x => `<tr><td>${esc(when(x.t))}</td><td>${esc(x.app)}</td><td><code>${esc(x.ip.slice(0, 6))}</code></td></tr>`).join('')}</tbody></table></div>` : '<p class="s">Not used yet.</p>'}
+    </div>`;
+  }
   function paneExcel() {
     const k = S.data.feedKey, base = location.origin + '/api/sheet?k=' + k;
     $('#pane').innerHTML = `
       <div class="card"><h3>Download the Excel sheet</h3><p class="s">Overview, Orders, Members, Pass meals, Renewals and Daily — sorted, coloured and ready to filter. Built from the latest data every time.</p>
         <button class="btn p" id="xDl">⬇ Download Excel (.xlsx)</button></div>
+      ${feedCard()}
       <div class="card"><h3>Live Excel — updates by itself</h3><p class="s">Connect Excel once and it refreshes on its own. Keep this link private: anyone with it can read the member list.</p>
         <div class="link"><input readonly value="${base}" id="xLive"><button class="btn g" data-copy="xLive">Copy</button></div>
         <ol class="steps">
@@ -236,7 +255,27 @@
           <button class="btn g" id="bkGo">⬇ Download full backup</button>
           <button class="btn g" id="rotGo">New Excel link</button>
           <button class="btn g" id="allOut">Log out on every device</button></div>
-        <p class="s" style="margin-top:8px">“New Excel link” stops the old link at once (use it if the link was shared by mistake), then reconnect Excel with the new one.</p></div>`;
+        <p class="s" style="margin-top:8px">“New Excel link” stops the old link at once (use it if the link was shared by mistake), then reconnect Excel with the new one.</p></div>
+      <div class="card"><h3>Change owner password</h3><p class="s">${S.data.pwChanged ? 'Last changed ' + new Date(S.data.pwChanged).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + '.' : '<b style="color:#B42318">You are still using the first password. Change it now.</b>'} At least 10 characters. Every other device is logged out.</p>
+        <form id="pwF" style="display:grid;gap:8px;max-width:360px" autocomplete="on">
+          <input type="text" name="username" value="owner" autocomplete="username" hidden>
+          <input class="in" id="pwCur" type="password" autocomplete="current-password" placeholder="Current password" required>
+          <input class="in" id="pwNew" type="password" autocomplete="new-password" minlength="10" placeholder="New password (10+ characters)" required>
+          <input class="in" id="pwNew2" type="password" autocomplete="new-password" minlength="10" placeholder="New password again" required>
+          <button class="btn p" id="pwGo">Change password</button></form></div>`;
+    $('#pwF').onsubmit = async e => {
+      e.preventDefault();
+      const cur = $('#pwCur').value, nx = $('#pwNew').value;
+      if (nx.length < 10) return toast('Use at least 10 characters', true);
+      if (nx !== $('#pwNew2').value) return toast('The two new passwords are different', true);
+      try { await api('change-password', { current: cur, next: nx }); S.data.pwChanged = Date.now(); toast('Password changed. Other devices are logged out.'); paneExcel(); }
+      catch (er) { toast(er.message, true); }
+    };
+    document.querySelectorAll('[data-feedset]').forEach(b => b.onclick = async () => {
+      const k = b.dataset.feedset, v = b.dataset.v === '1';
+      if (k === 'off' && v && !confirm('Switch the live Excel link off? Connected Excel files stop updating until you switch it back on.')) return;
+      try { const r = await api('feed-settings', { [k]: v }); S.data.feedOff = r.feedOff; S.data.feedMask = r.feedMask; paneExcel(); toast('Saved'); } catch (er) { toast(er.message, true); }
+    });
     $('#bkGo').onclick = async () => {
       try { const r = await fetch('/api/owner?a=backup', { credentials: 'same-origin', cache: 'no-store' }); if (!r.ok) throw new Error('Could not make the backup.');
         const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `healthy-hub-backup-${S.data.today}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }

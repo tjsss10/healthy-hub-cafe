@@ -72,9 +72,20 @@ function pinOk(pin, m) {
 const newPin = () => String(crypto.randomInt(1000, 10000));
 
 /* ---------- owner password ---------- */
-function ownerPasswordOk(pw) {
+// Once the owner changes the password in the dashboard, d.ownerPw (a peppered scrypt hash) is used and
+// OWNER_PASSWORD in Vercel is only the first password.
+function ownerPassHash(pw, salt = crypto.randomBytes(16).toString('hex')) {
+  return { salt, hash: crypto.scryptSync(pinKey('owner:' + pw), salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }).toString('hex'), t: Date.now() };
+}
+function ownerPasswordOk(pw, d) {
+  if (!pw || typeof pw !== 'string' || pw.length > 200) return false;
+  const st = d && d.ownerPw;
+  if (st && st.hash && st.salt) {
+    const h = crypto.scryptSync(pinKey('owner:' + pw), st.salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }), want = Buffer.from(st.hash, 'hex');
+    return h.length === want.length && crypto.timingSafeEqual(h, want);
+  }
   const want = process.env.OWNER_PASSWORD || '';
-  if (!want || !pw || typeof pw !== 'string' || pw.length > 200) return false;
+  if (!want) return false;
   return crypto.timingSafeEqual(crypto.createHash('sha256').update(pw).digest(), crypto.createHash('sha256').update(want).digest());
 }
 const ownerConfigured = () => !!process.env.OWNER_PASSWORD;
@@ -114,4 +125,4 @@ const feedKey = (v = 1) => crypto.createHmac('sha256', KEY_FEED).update(v === 1 
 const feedOk = (k, v = 1) => !!SECRET && typeof k === 'string' && eq(k, feedKey(v));
 
 module.exports = { hasSecret, sha, eq, newSession, endSessions, sessionOf, setCookie, clearCookie, logoutHash, pruneSessions, COOKIE,
-  ticket, readTicket, hashPin, pinOk, newPin, ownerPasswordOk, ownerConfigured, seal, open, hotp, totpCheck, newTotpSecret, recoveryCodes, codeHash, feedKey, feedOk };
+  ticket, readTicket, hashPin, pinOk, newPin, ownerPasswordOk, ownerPassHash, ownerConfigured, seal, open, hotp, totpCheck, newTotpSecret, recoveryCodes, codeHash, feedKey, feedOk };

@@ -59,3 +59,23 @@ cancelled here: refund it in Razorpay first.
 
 ## Nightly backup
 Only Vercel's scheduler can start it (or a request carrying `CRON_SECRET`, if that is set). Anyone else gets 401.
+
+## Payments (no gateway)
+Customers pay by UPI: buttons open Google Pay, PhonePe, Paytm, WhatsApp Pay or any UPI app with the cafe's UPI ID,
+or they scan the QR. The order then goes to the kitchen and on WhatsApp; staff check the money in Paytm before
+cooking ("Money received" in the dashboard). Razorpay is switched off: its endpoints are not deployed, its sites are
+not allowed by the CSP, and it only turns on if PAYMENT_GATEWAY=razorpay is set as well as the keys.
+
+## Live Excel link
+- Owner dashboard → Excel & backups → **Excel link safety**: switch the live link off, hide phone numbers in it
+  (98xxxxx210; the owner's own download still has full numbers), and see when and from where it was last used.
+- A warning shows if the link was opened in a web browser or from more than 3 places in a week. Then press
+  **New Excel link** (old link stops at once) and reconnect Excel.
+- Responses are never cached or indexed.
+
+## Owner password and lockout
+- The owner changes the password in the dashboard (current password needed, 10+ characters, other devices are
+  logged out). It is stored only as a peppered scrypt hash and is not in backups. OWNER_PASSWORD in Vercel is only
+  the first password.
+- 5 wrong tries lock only that device for 15 minutes; 30 wrong tries from anywhere within an hour lock the login for
+  15 minutes. A stranger can no longer lock the owner out from their own phone.

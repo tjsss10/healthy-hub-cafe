@@ -608,6 +608,8 @@
       app('Google Pay', 'G', '#1A73E8', 'com.google.android.apps.nbu.paisa.user', 'gpay://upi/pay'),
       app('PhonePe', 'Pe', '#5F259F', 'com.phonepe.app', 'phonepe://pay'),
       app('Paytm', 'P', '#00B9F1', 'net.one97.paytm', 'paytmmp://pay'),
+      // WhatsApp Pay takes UPI links on Android; on iPhone it can't be opened this way, so it shows the UPI app chooser
+      { ...app('WhatsApp Pay', 'W', '#1FA855', 'com.whatsapp', 'upi://pay'), svg: 'i-wa', ...(isIOS ? { href: link } : {}) },
       { name: 'Other UPI', mark: '\u20b9', c: '#B4532A', href: link },
     ];
   }
@@ -639,7 +641,7 @@
         <div class="pay-box">
           <p class="pay-box-h"><b>Pay in your UPI app</b><span>Opens with the cafe’s UPI ID ready, then type <b>${inr(t.price)}</b></span></p>
           <button class="amt-chip" data-copy-amt data-sfx="none"><span>Amount</span><b>${inr(t.price)}</b><em><svg><use href="#i-copy"/></svg>Copy</em></button>
-          <div class="upi-apps">${upiApps().map(a => `<a class="upi-app" data-upi-app href="${a.href}" style="--c:${a.c}" data-sfx="none"><i>${a.mark}</i><span>${a.name}</span></a>`).join('')}</div>
+          <div class="upi-apps">${upiApps().map(a => `<a class="upi-app" data-upi-app href="${a.href}" style="--c:${a.c}" data-sfx="none"><i>${a.svg ? `<svg><use href="#${a.svg}"/></svg>` : a.mark}</i><span>${a.name}</span></a>`).join('')}</div>
         </div>
         <p class="pay-or"><span>or scan the cafe’s QR</span></p>
         <div class="qr-card"><div class="qr-wrap">${qrSvg(contact.upiQr)}<i class="qr-scan"></i></div>
@@ -1299,7 +1301,7 @@
       <div class="mx-pay">
         <div class="mx-amt">${inr(amt)}</div>
         <p class="mx-to">to <b>${contact.upiName}</b> · ${contact.upiId}</p>
-        <div class="upi-apps">${upiApps().map(a => `<a class="upi-app" data-upi-app href="${a.href}" style="--c:${a.c}" data-sfx="none"><i>${a.mark}</i><span>${a.name}</span></a>`).join('')}</div>
+        <div class="upi-apps">${upiApps().map(a => `<a class="upi-app" data-upi-app href="${a.href}" style="--c:${a.c}" data-sfx="none"><i>${a.svg ? `<svg><use href="#${a.svg}"/></svg>` : a.mark}</i><span>${a.name}</span></a>`).join('')}</div>
         <p class="mx-or">or scan the cafe's QR</p>
         <div class="mx-qr">${qrSvg(contact.upiQr)}</div>
       </div>

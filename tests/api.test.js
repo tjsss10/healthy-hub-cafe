@@ -300,6 +300,59 @@ describe('owner can cancel fake or test orders', () => {
   });
 });
 
+describe('Excel link safety', () => {
+  test('uses are logged by app, link can be switched off, phones can be hidden, new link clears the log', async () => {
+    const own = global.__owner;
+    const key = (await own.call('/api/owner?a=data')).json.feedKey;
+    const xl = client(), hx = { headers: { 'user-agent': 'Microsoft.Data.Mashup (https://go.microsoft.com/fwlink/?LinkID=304225)', 'x-real-ip': '10.9.9.9' } };
+    const r = await xl.call('/api/sheet?f=csv&tab=members&k=' + key, hx);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('x-robots-tag'), 'noindex, nofollow'); assert.match(r.headers.get('cache-control'), /no-store/);
+    const phone = (r.text.match(/\b9\d{9}\b/) || [])[0]; assert.ok(phone, 'full phone shown by default');
+    let d = (await own.call('/api/owner?a=data')).json;
+    assert.equal(d.feedLog[0].app, 'Excel'); assert.ok(!d.feedLog[0].ip.includes('10.9'), 'address is stored coded');
+    assert.equal((await own.call('/api/owner?a=feed-settings', { method: 'POST', body: { mask: true } })).json.feedMask, true);
+    const m = await xl.call('/api/sheet?f=csv&tab=members&k=' + key, hx);
+    assert.ok(!m.text.includes(phone)); assert.ok(m.text.includes(phone.slice(0, 2) + 'xxxxx' + phone.slice(-3)));
+    assert.ok((await own.call('/api/sheet?f=csv&tab=members')).text.includes(phone), 'the owner still sees full numbers');
+    await own.call('/api/owner?a=feed-settings', { method: 'POST', body: { off: true } });
+    assert.equal((await xl.call('/api/sheet?f=csv&k=' + key, hx)).status, 403);
+    assert.equal((await own.call('/api/sheet?f=csv')).status, 200, 'owner download still works');
+    await own.call('/api/owner?a=feed-settings', { method: 'POST', body: { off: false, mask: false } });
+    assert.equal((await client().call('/api/owner?a=feed-settings', { method: 'POST', body: { off: true } })).status, 401);
+    const rot = await own.call('/api/owner?a=feed-rotate', { method: 'POST', body: {} });
+    assert.equal((await own.call('/api/owner?a=data')).json.feedLog.length, 0);
+    assert.equal((await xl.call('/api/sheet?f=csv&k=' + key, hx)).status, 401, 'old link stops');
+    assert.equal((await xl.call('/api/sheet?f=csv&k=' + rot.json.feedKey, hx)).status, 200);
+  });
+});
+
+describe('owner lockout and password change', () => {
+  test('wrong passwords lock only the device that made them', async () => {
+    const bad = client(), ip = { 'x-real-ip': '10.66.66.66' };
+    for (let i = 0; i < 5; i++) assert.equal((await bad.call('/api/owner?a=login', { method: 'POST', body: { password: 'nope-' + i }, headers: ip })).status, 401);
+    assert.equal((await bad.call('/api/owner?a=login', { method: 'POST', body: { password: 'owner-test-pw-long' }, headers: ip })).status, 429, 'attacker device locked');
+    const me = await client().call('/api/owner?a=login', { method: 'POST', body: { password: 'owner-test-pw-long' }, headers: { 'x-real-ip': '10.1.2.3' } });
+    assert.equal(me.status, 200, 'owner on another device can still log in');
+  });
+  test('change password: needs the current one, 10+ characters, logs out other devices, not in backups', async () => {
+    const own = global.__owner, other = client();
+    assert.equal((await ownerLogin(other, global.__recovery[1])).status, 200);
+    assert.equal((await own.call('/api/owner?a=change-password', { method: 'POST', body: { current: 'wrong-current-pw', next: 'brand-new-pass-123' } })).status, 401);
+    assert.equal((await own.call('/api/owner?a=change-password', { method: 'POST', body: { current: 'owner-test-pw-long', next: 'short' } })).status, 400);
+    const ok = await own.call('/api/owner?a=change-password', { method: 'POST', body: { current: 'owner-test-pw-long', next: 'brand-new-pass-123' } });
+    assert.equal(ok.status, 200);
+    assert.equal((await own.call('/api/owner?a=data')).status, 200, 'this device stays logged in');
+    assert.ok((await own.call('/api/owner?a=data')).json.pwChanged > 0);
+    assert.equal((await other.call('/api/owner?a=data')).status, 401, 'other devices logged out');
+    assert.equal((await client().call('/api/owner?a=login', { method: 'POST', body: { password: 'owner-test-pw-long' }, headers: { 'x-real-ip': '10.7.7.1' } })).status, 401, 'old password stops working');
+    assert.equal((await client().call('/api/owner?a=login', { method: 'POST', body: { password: 'brand-new-pass-123' }, headers: { 'x-real-ip': '10.7.7.2' } })).status, 200);
+    const d = JSON.parse(fs.readFileSync(process.env.HH_LOCAL_DB, 'utf8'));
+    assert.ok(!JSON.stringify(d).includes('brand-new-pass-123'), 'password not stored in plain text');
+    const bk = await own.call('/api/owner?a=backup'); assert.ok(!('ownerPw' in bk.json.main));
+  });
+});
+
 describe('Turnstile bot check', () => {
   test('passing gets normal limits; failing is saved but capped and marked unverified', async () => {
     await S.close();

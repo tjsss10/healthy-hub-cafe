@@ -9,7 +9,9 @@ const crypto = require('crypto');
 
 const KEY_ID = process.env.RAZORPAY_KEY_ID || '';
 const KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
-const enabled = () => !!(KEY_ID && KEY_SECRET);
+// Online gateway is OFF: the cafe takes UPI by app link, QR and WhatsApp Pay. It only switches on if
+// PAYMENT_GATEWAY=razorpay is set as well as the keys, so stray keys can never turn it on.
+const enabled = () => process.env.PAYMENT_GATEWAY === 'razorpay' && !!(KEY_ID && KEY_SECRET);
 
 let MENU = null;
 function menu() {
