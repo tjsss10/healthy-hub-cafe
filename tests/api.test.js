@@ -102,8 +102,10 @@ describe('owner login: password + authenticator, server-side sessions', () => {
     assert.equal((await c.call('/api/owner?a=login-code', { method: 'POST', body: { ticket: r1.json.ticket, code: '000000' } })).status, 401);
     assert.equal((await c.call('/api/owner?a=login-code', { method: 'POST', body: { ticket: 'forged.ticket', code: '123456' } })).status, 401);
     assert.equal((await c.call('/api/owner?a=data')).status, 401);
-    const ok = await ownerLogin(c); assert.equal(ok.status, 200);
-    const again = await ownerLogin(client()); assert.equal(again.status, 401, 'same time-step code used twice');
+    // one fixed code, used twice: the second use must fail (no matter when the 30-second window ticks over)
+    const code = auth.hotp(global.__totp, Math.floor(Date.now() / 30e3) + 1);
+    const ok = await ownerLogin(c, code); assert.equal(ok.status, 200);
+    const again = await ownerLogin(client(), code); assert.equal(again.status, 401, 'same time-step code used twice');
   });
   test('recovery code works once', async () => {
     const code = global.__recovery[0];
