@@ -12,8 +12,10 @@ const P = require('./_pass');
 module.exports = wrap(async (req, res) => {
   if (!db.configured()) return send(res, 503, { error: 'Storage is not connected.' });
   const b = req.body || {};
-  if (!(await human(req, b.human, 'order'))) return send(res, 403, { error: 'Please confirm you are not a robot and try again.' });
-  if (req.limit('save', 12, 10 * 60e3)) return send(res, 429, { error: 'Too many orders from this device. Please order at the counter.' });
+  // Turnstile passed: normal limit. Not passed (or Cloudflare unreachable): the order is still saved, so a real
+  // customer is never lost, but only 3 per 10 minutes per device and marked unverified in the dashboard.
+  const ok = await human(req, b.human, 'order');
+  if (req.limit(ok ? 'save' : 'save-unverified', ok ? 12 : 3, 10 * 60e3)) return send(res, 429, { error: 'Too many orders from this device. Please order at the counter.' });
   menu();
   const { items, total } = priceOf(b.lines);
   const name = clean(b.name, 40), ref = String(b.ref || '').replace(/[^\w-]/g, '').slice(0, 16);
@@ -37,7 +39,7 @@ module.exports = wrap(async (req, res) => {
       const old = d.orders.find(o => o.ref === ref && o.day === day && o.name === name);
       const o = old || { id: crypto.randomBytes(5).toString('hex'), t: new Date().toISOString(), day };
       Object.assign(o, { ref, name, branch: clean(b.branch, 80), mode: ['pickup', 'dine', 'delivery'].includes(b.mode) ? b.mode : 'pickup',
-        items, qty: items.reduce((s, i) => s + i.qty, 0), total, pay, payId: payId || o.payId || '', status: o.status || (pay === 'online' ? 'paid' : 'open') });
+        items, qty: items.reduce((s, i) => s + i.qty, 0), total, verified: ok, pay, payId: payId || o.payId || '', status: o.status || (pay === 'online' ? 'paid' : 'open') });
       if (pay === 'online') o.status = 'paid';
       if (!old) { if (d.orders.length >= 5000) throw Object.assign(new Error('Too many orders this month.'), { status: 429 }); d.orders.push(o); }
       return o;

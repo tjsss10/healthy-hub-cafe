@@ -156,7 +156,7 @@
       ${rows.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Time</th><th>Customer</th><th>Items</th><th class="r">Total</th><th>Payment</th><th class="hide-m">Branch</th><th></th></tr></thead><tbody>
       ${rows.slice(0, 400).map(o => `<tr>
         <td>${tShort(o.t)}<br><small style="color:var(--muted)">${esc(o.ref)}</small></td>
-        <td class="who"><b>${esc(o.name)}</b><small>${({ pickup: 'Pick up', dine: 'Dine in', delivery: 'Delivery' })[o.mode] || ''}</small></td>
+        <td class="who"><b>${esc(o.name)}</b><small>${({ pickup: 'Pick up', dine: 'Dine in', delivery: 'Delivery' })[o.mode] || ''}${o.verified === false ? ' · <span title="This device did not pass the bot check. Confirm the order before cooking.">unverified</span>' : ''}</small></td>
         <td style="min-width:200px">${o.items.map(i => `${i.n === 'C' ? '' : `<b>#${i.n}</b> `}${esc(i.name)} ×${i.qty}${i.addons ? `<br><small style="color:var(--muted)">+ ${esc(i.addons)}</small>` : ''}`).join('<br>')}</td>
         <td class="r"><b>${inr(o.total)}</b></td>
         <td><span class="pill ${o.status === 'paid' ? 'ok' : o.pay === 'counter' ? 'soon' : 'due'}">${o.status === 'paid' ? (o.pay === 'online' ? 'Paid online' : 'Received') : o.pay === 'upi' ? 'UPI — check Paytm' : 'Pay at counter'}</span></td>

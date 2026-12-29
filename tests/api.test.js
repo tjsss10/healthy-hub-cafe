@@ -277,3 +277,22 @@ describe('backups', () => {
     assert.ok(Object.keys(now.sessions).length > 0, 'logins kept after restore');
   });
 });
+
+describe('Turnstile bot check', () => {
+  test('passing gets normal limits; failing is saved but capped and marked unverified', async () => {
+    await S.close();
+    S = await start({ gateway: false, turnstile: true });
+    const c = client();
+    const body = n => ({ ref: 'TS' + n, name: 'Bot test', lines: [{ n: 1, qty: 1 }], pay: 'counter' });
+    const ok = await c.call('/api/order', { method: 'POST', body: { ...body(0), human: 'good-token' } });
+    assert.equal(ok.status, 200);
+    const st = [];
+    for (let i = 1; i <= 4; i++) st.push((await c.call('/api/order', { method: 'POST', body: { ...body(i), human: 'bad-token-xx' } })).status);
+    assert.deepEqual(st, [200, 200, 200, 429]);
+    const f = process.env.HH_LOCAL_DB.replace(/\.json$/, '') + '.orders-' + require('../api/_pass').today().slice(0, 7) + '.json';
+    const o = JSON.parse(fs.readFileSync(f, 'utf8')).orders;
+    assert.equal(o.find(x => x.ref === 'TS0').verified, true);
+    assert.equal(o.find(x => x.ref === 'TS1').verified, false);
+    const cfg = await c.call('/api/pay-config'); assert.ok(cfg.json.turnstile);
+  });
+});

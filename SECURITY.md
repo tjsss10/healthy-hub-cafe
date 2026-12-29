@@ -10,7 +10,7 @@ To report a problem: see `/.well-known/security.txt` on the live site.
 | HTTPS / HSTS | Vercel serves HTTPS only (TLS 1.2+, 1.3 on). `Strict-Transport-Security: max-age=31536000; includeSubDomains` on every page. |
 | Edge | Vercel DDoS mitigation (always on) and Vercel Firewall. Scanner paths (`.env`, `.git`, `.php`, `wp-*`, `package.json` …) answer 404. |
 | Rate limits | Per IP (IPv6 grouped by /64) in every API function, plus login lockouts: 5 wrong PINs or owner tries lock for 15 min. Add the Vercel Firewall rate-limit rule below as the edge layer. |
-| Bot check | Cloudflare Turnstile on ordering and online payment, checked on the server (success, hostname, action). On when `TURNSTILE_SECRET` + `TURNSTILE_SITE_KEY` are set. |
+| Bot check | Cloudflare Turnstile on ordering and online payment, checked on the server (success, hostname, action). A visitor who passes gets the normal limits; one who doesn't is still served (so no real customer is lost) but limited to 3 orders per 10 minutes and marked unverified. On when `TURNSTILE_SECRET` is set. |
 | Owner login | Password (`OWNER_PASSWORD`) **and** a 6-digit authenticator-app code (TOTP). 6 single-use recovery codes. Codes can't be reused. |
 | Sessions | Random 256-bit token in a `__Host-` cookie (HttpOnly, Secure, SameSite=Strict, Path=/). Only its SHA-256 hash is stored, with an expiry (owner 7 days, member 30 days). Log out ends it on the server. |
 | Member PINs | scrypt (N=32768) with a random salt per member and a secret pepper (HMAC key from the server). PIN reset or removal logs the member out everywhere. |

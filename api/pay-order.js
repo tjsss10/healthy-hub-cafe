@@ -4,7 +4,8 @@ const { wrap, send, human } = require('./_guard');
 module.exports = wrap(async (req, res) => {
   if (!enabled()) return send(res, 503, { error: 'Online payment is not set up yet' });
   const b = req.body || {};
-  if (!(await human(req, b.human, 'pay'))) return send(res, 403, { error: 'Please confirm you are not a robot and try again.' });
+  // Not passing Turnstile only lowers the limit (a real customer is never blocked from paying)
+  if (!(await human(req, b.human, 'pay')) && req.limit('unverified', 3, 10 * 60e3)) return send(res, 429, { error: 'Too many tries from this device. Please pay at the counter.' });
   const { total, summary } = priceOf(b.lines);
   if (total < 1 || total > 20000) return send(res, 400, { error: 'Check your tray and try again' });
   const ref = String(b.ref || '').replace(/[^\w-]/g, '').slice(0, 20) || 'HH';
