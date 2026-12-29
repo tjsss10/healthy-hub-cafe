@@ -25,7 +25,7 @@ To report a problem: see `/.well-known/security.txt` on the live site.
 | Backups | Every night (Vercel Cron, 02:00 IST) to `backups/YYYY-MM-DD.json`, kept 35 days. The owner can also download a full backup from the dashboard (Excel & backups tab) — keep one off-site copy a month. |
 | Data | Only name, phone, plan and meal history are stored. "Remove member & erase their data" deletes a member on request. Logs are JSON without names or phone numbers (IPs are hashed). |
 | Tests | `npm test` (29 security and rule tests), `npm run test:browser` (CSP, attack text in every field, framing, logins) — both run on every push in GitHub Actions, with `npm audit`. Dependabot opens monthly update PRs. |
-| Monitoring | Sentry uptime check on `/api/member?a=health` every 5 minutes; server errors go to Sentry when `SENTRY_DSN` is set. After each production deploy, GitHub checks health and rolls back if `VERCEL_TOKEN` is set. |
+| Monitoring | Sentry uptime check on `/api/member?a=health` every 5 minutes; server errors go to the Sentry project `healthy-hub-cafe` (no personal data). After each production deploy, GitHub checks health and rolls back if `VERCEL_TOKEN` is set. |
 
 ## Environment variables (Vercel → Settings → Environment Variables)
 
@@ -36,7 +36,7 @@ To report a problem: see `/.well-known/security.txt` on the live site.
 | `BLOB_READ_WRITE_TOKEN` | yes (set by Vercel Blob) | Data storage. |
 | `CRON_SECRET` | recommended | Any long random text. Vercel sends it to the nightly backup. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | recommended | From Cloudflare → Turnstile → add widget for `healthy-hub-cafe.vercel.app`. |
-| `SENTRY_DSN` | optional | Server error reports. |
+| `SENTRY_DSN` | optional | Only to send errors to a different Sentry project. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | for online payment | Razorpay live keys. |
 | `OWNER_MFA_RESET` | only in an emergency | See below. |
 

@@ -30,8 +30,9 @@ module.exports = wrap(async (req, res) => {
   if (!db.configured() || !auth.hasSecret()) return send(res, 503, { error: 'Member accounts are not switched on yet.' });
   const body = req.body || {};
   try {
-    if (a === 'health') { // storage check for setup and uptime monitoring: returns nothing private
-      await db.load({ fresh: true });
+    if (a === 'health') { // uptime check (Sentry, every 5 min) — no storage read, so it costs no Blob operations.
+      if (req.query.deep !== '1') return send(res, 200, { ok: true, owner: auth.ownerConfigured() });
+      await db.load({ fresh: true }); // ?deep=1: also reads the data file (setup checks, post-deploy check)
       return send(res, 200, { ok: true, storage: 'ok', owner: auth.ownerConfigured() });
     }
     if (a === 'login') {

@@ -34,7 +34,8 @@ function log(level, event, fields = {}) {
 
 // Optional: error reports to Sentry when SENTRY_DSN is set (no SDK needed, no personal data sent)
 async function report(err, ctx) {
-  const dsn = process.env.SENTRY_DSN;
+  // The DSN only allows sending events to this project (it is not a secret); SENTRY_DSN in Vercel overrides it.
+  const dsn = process.env.SENTRY_DSN || (process.env.VERCEL_ENV === 'production' ? 'https://c82df00317ad809a465b16c87db06818@o4512681112633344.ingest.us.sentry.io/4512683554635776' : '');
   if (!dsn) return;
   try {
     const u = new URL(dsn), key = u.username, project = u.pathname.replace(/\//g, '');
