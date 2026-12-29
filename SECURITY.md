@@ -35,7 +35,7 @@ To report a problem: see `/.well-known/security.txt` on the live site.
 | `SESSION_SECRET` | strongly recommended | 64 random characters. Signs tickets and peppers PINs. Changing it logs everyone out and resets all member PINs. |
 | `BLOB_READ_WRITE_TOKEN` | yes (set by Vercel Blob) | Data storage. |
 | `CRON_SECRET` | recommended | Any long random text. Vercel sends it to the nightly backup. |
-| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` | recommended | From Cloudflare → Turnstile → add widget for `healthy-hub-cafe.vercel.app`. |
+| `TURNSTILE_SECRET` | recommended | Cloudflare → Turnstile → widget "Healthy Hub Cafe app" → Secret key. The public site key is already in the code. |
 | `SENTRY_DSN` | optional | Only to send errors to a different Sentry project. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | for online payment | Razorpay live keys. |
 | `OWNER_MFA_RESET` | only in an emergency | See below. |
