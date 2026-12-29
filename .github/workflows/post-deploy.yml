@@ -1,0 +1,38 @@
+# After every successful Vercel production deployment: check the live site is healthy.
+# If the check fails and a VERCEL_TOKEN secret is set in GitHub, roll production back to the
+# previous deployment automatically. Without the secret it only fails loudly (GitHub emails you).
+name: Post-deploy health check
+on:
+  deployment_status:
+permissions:
+  contents: read
+jobs:
+  health:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment_status.environment == 'Production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SITE: https://healthy-hub-cafe.vercel.app
+      HAS_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
+    steps:
+      - name: Check the live site
+        id: check
+        run: |
+          set -e
+          sleep 20
+          for i in 1 2 3 4 5; do
+            ok=1
+            curl -fsS "$SITE/" -o /dev/null || ok=0
+            curl -fsS "$SITE/api/member?a=health&deep=1" | grep -q '"ok":true' || ok=0
+            curl -fsSI "$SITE/" | grep -qi '^content-security-policy:' || ok=0
+            [ $ok = 1 ] && { echo "Healthy"; exit 0; }
+            sleep 15
+          done
+          echo "Health check failed"; exit 1
+      - name: Roll back to the previous deployment
+        if: failure() && env.HAS_TOKEN == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx --yes vercel@latest rollback --yes --token "$VERCEL_TOKEN"
