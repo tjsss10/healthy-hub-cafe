@@ -264,17 +264,39 @@ describe('Excel feed', () => {
 describe('backups', () => {
   test('backup, wipe, restore gives back the same data (restore test)', async () => {
     const before = JSON.parse(fs.readFileSync(process.env.HH_LOCAL_DB, 'utf8'));
-    const r = await client().call('/api/backup');
+    assert.equal((await client().call('/api/backup')).status, 401, 'random visitors cannot start a backup');
+    const cron = { headers: { 'user-agent': 'vercel-cron/1.0' } };
+    const r = await client().call('/api/backup', cron);
     assert.equal(r.status, 200); assert.ok(r.json.path);
     const snap = JSON.parse(fs.readFileSync(path.join(S.dir, 'cafe.' + r.json.path.split('/').pop()), 'utf8'));
     assert.ok(!('sessions' in snap.main));
-    assert.equal((await client().call('/api/backup')).json.skipped, 'recent', 'cannot be spammed');
+    assert.equal((await client().call('/api/backup', cron)).json.skipped, 'recent', 'cannot be spammed');
     await db.update(d => { d.members = {}; d.meals = []; });
     await db.restore(snap);
     const now = JSON.parse(fs.readFileSync(process.env.HH_LOCAL_DB, 'utf8'));
     assert.deepEqual(Object.keys(now.members).sort(), Object.keys(before.members).sort());
     assert.equal(now.meals.length, before.meals.length);
     assert.ok(Object.keys(now.sessions).length > 0, 'logins kept after restore');
+  });
+});
+
+describe('owner can cancel fake or test orders', () => {
+  test('cancelled order stays listed, leaves totals, cannot be marked paid, can be restored', async () => {
+    const c = client();
+    const o = await c.call('/api/order', { method: 'POST', body: { ref: 'CNX1', name: 'Fake order', lines: [{ n: 1, qty: 2 }], pay: 'counter' } });
+    assert.equal(o.status, 200);
+    const own = global.__owner;
+    const before = (await own.call('/api/owner?a=data')).json.orders.filter(x => x.status !== 'cancelled').length;
+    const x = await own.call('/api/owner?a=order-cancel', { method: 'POST', body: { id: o.json.id } });
+    assert.equal(x.status, 200); assert.equal(x.json.order.status, 'cancelled');
+    assert.equal((await own.call('/api/owner?a=order-paid', { method: 'POST', body: { id: o.json.id, paid: true } })).status, 409);
+    const d = (await own.call('/api/owner?a=data')).json;
+    assert.equal(d.orders.filter(x => x.status !== 'cancelled').length, before - 1);
+    const csv = (await own.call('/api/sheet?f=csv&tab=orders')).text;
+    assert.match(csv, /CANCELLED/);
+    assert.equal((await c.call('/api/owner?a=order-cancel', { method: 'POST', body: { id: o.json.id } })).status, 401, 'customers cannot cancel');
+    const r = await own.call('/api/owner?a=order-cancel', { method: 'POST', body: { id: o.json.id, cancel: false } });
+    assert.equal(r.json.order.status, 'open');
   });
 });
 

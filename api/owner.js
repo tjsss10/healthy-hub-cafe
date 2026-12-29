@@ -37,6 +37,7 @@ const S = {
   adjust: z.object({ phone: Phone, delta: z.coerce.number().int().min(-26).max(26), note: z.string().max(140).optional() }),
   serve: z.object({ phone: Phone, n: z.coerce.number().int().min(1).max(999), extras: z.array(z.any()).max(12).optional(), branch: z.string().max(80).optional(), extrasPaid: z.boolean().optional() }),
   id: z.object({ id: Id }),
+  orderCancel: z.object({ id: Id, ym: z.string().regex(/^\d{4}-\d{2}$/).optional(), cancel: z.boolean().optional() }),
   orderPaid: z.object({ id: Id, ym: z.string().regex(/^\d{4}-\d{2}$/).optional(), paid: z.boolean().optional() }),
 };
 const parse = (schema, body) => { const r = schema.safeParse(body); if (!r.success) throw P.err(400, 'Please check the details and try again.'); return r.data; };
@@ -242,8 +243,22 @@ module.exports = wrap(async (req, res) => {
       const ym = /^\d{4}-\d{2}$/.test(body.ym || '') ? body.ym : P.today().slice(0, 7);
       const row = await db.update(d => {
         const o = d.orders.find(x => x.id === body.id); if (!o) throw P.err(404, 'Not found.');
+        if (o.status === 'cancelled') throw P.err(409, 'This order is cancelled. Restore it first.');
         o.status = body.paid === false ? 'open' : 'paid'; return o;
       }, { path: db.ordersPath(ym) });
+      return send(res, 200, { order: row });
+    }
+
+    if (a === 'order-cancel') { // fake, test or abandoned order: kept for the record, left out of every total
+      parse(S.orderCancel, body);
+      const ym = /^\d{4}-\d{2}$/.test(body.ym || '') ? body.ym : P.today().slice(0, 7);
+      const row = await db.update(d => {
+        const o = d.orders.find(x => x.id === body.id); if (!o) throw P.err(404, 'Not found.');
+        if (body.cancel === false) { if (o.status === 'cancelled') o.status = o.pay === 'online' && o.payId ? 'paid' : 'open'; }
+        else { if (o.pay === 'online' && o.status === 'paid') throw P.err(409, 'Paid online: refund it in Razorpay first.'); o.status = 'cancelled'; }
+        return o;
+      }, { path: db.ordersPath(ym) });
+      await db.update(d => audit(d, body.cancel === false ? 'order restored' : 'order cancelled', '', `${row.ref} · ${row.name} · ₹${row.total}`));
       return send(res, 200, { order: row });
     }
 

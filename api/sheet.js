@@ -25,11 +25,11 @@ function build(d, orders = []) {
   const byDay = {};
   const dayRow = k => (byDay[k] = byDay[k] || { orders: 0, sales: 0, meals: 0, people: new Set(), extras: 0 });
   for (const x of meals) { const r = dayRow(x.day); r.meals++; r.people.add(x.phone); r.extras += x.extrasAmt || 0; }
-  for (const o of ords) { const r = dayRow(o.day); r.orders++; r.sales += o.total || 0; }
+  for (const o of ords) { if (o.status === 'cancelled') continue; const r = dayRow(o.day); r.orders++; r.sales += o.total || 0; }
   const daily = Object.keys(byDay).sort().reverse().slice(0, 120).map(k => ({ day: k, ...byDay[k], people: byDay[k].people.size }));
   const payTxt = { online: 'Paid online ✓', upi: 'UPI (check Paytm)', counter: 'Pay at counter' };
   return {
-    planName, members, meals, renewals, daily, ords,
+    planName, members, meals, renewals, daily, ords, live: ords.filter(o => o.status !== 'cancelled'),
     tables: {
       members: { head: ['Name', 'Phone', 'Plan', 'Status', 'Meals left', 'Used', 'Total', 'Start', 'Expires', 'Days left', 'Branch', 'Paid (₹)'],
         rows: members.map(m => [m.name, m.phone, planName(m.plan), m.state[0].toUpperCase() + m.state.slice(1), m.left, m.mealsUsed, m.mealsTotal, dateOnly(m.start), dateOnly(m.expires), m.daysLeft, m.branch || '', m.paid || 0]) },
@@ -41,7 +41,7 @@ function build(d, orders = []) {
       orders: { head: ['Date', 'Time', 'Ref', 'Name', 'Items', 'Qty', 'Total (₹)', 'Payment', 'Money received', 'Branch', 'Type'],
         rows: ords.map(o => { const t = istParts(o.t); return [dateOnly(t.day), t.time, o.ref, o.name,
           o.items.map(i => `${i.n === 'C' ? '' : '#' + i.n + ' '}${i.name} ×${i.qty}${i.addons ? ' + ' + i.addons : ''}`).join('; '), o.qty, o.total,
-          payTxt[o.pay] || o.pay, o.status === 'paid' ? 'Yes' : 'Not yet', o.branch || '', ({ pickup: 'Pick up', dine: 'Dine in', delivery: 'Delivery' })[o.mode] || o.mode]; }) },
+          payTxt[o.pay] || o.pay, o.status === 'cancelled' ? 'CANCELLED' : o.status === 'paid' ? 'Yes' : 'Not yet', o.branch || '', ({ pickup: 'Pick up', dine: 'Dine in', delivery: 'Delivery' })[o.mode] || o.mode]; }) },
       daily: { head: ['Date', 'Orders', 'Order sales (₹)', 'Pass meals', 'Members served', 'Extras (₹)'], rows: daily.map(x => [dateOnly(x.day), x.orders, x.sales, x.meals, x.people, x.extras]) },
     },
   };
@@ -67,8 +67,8 @@ async function xlsx(d, orders = []) {
   const act = B.members.filter(m => m.state === 'active');
   const today = P.today();
   const kpis = [
-    ['Orders today', B.ords.filter(o => o.day === today).length], ['Order sales today (₹)', B.ords.filter(o => o.day === today).reduce((s, o) => s + o.total, 0)],
-    ['Orders this month', B.ords.filter(o => o.day.startsWith(month)).length], ['Order sales this month (₹)', B.ords.filter(o => o.day.startsWith(month)).reduce((s, o) => s + o.total, 0)],
+    ['Orders today', B.live.filter(o => o.day === today).length], ['Order sales today (₹)', B.live.filter(o => o.day === today).reduce((s, o) => s + o.total, 0)],
+    ['Orders this month', B.live.filter(o => o.day.startsWith(month)).length], ['Order sales this month (₹)', B.live.filter(o => o.day.startsWith(month)).reduce((s, o) => s + o.total, 0)],
     ['Active members', act.length], ['Pass meals this month', B.meals.filter(x => x.day.startsWith(month)).length],
     ['Pass meals today', B.meals.filter(x => x.day === P.today()).length], ['Meals left (all active passes)', act.reduce((s, m) => s + m.left, 0)],
     ['Passes ending in 7 days', act.filter(m => m.daysLeft <= 7 || m.left <= 3).length], ['Unpaid extras (₹)', B.meals.filter(x => x.extrasStatus === 'due').reduce((s, x) => s + x.extrasAmt, 0)],

@@ -67,6 +67,12 @@ test('owner dashboard shows attack text from customers as plain text', async () 
   const c = cookies.find(x => x.name === '__Host-hh_o');
   assert.ok(c && c.httpOnly && c.secure && c.sameSite === 'Strict');
   assert.equal(await p.evaluate(() => document.cookie.includes('hh_o')), false, 'session cookie hidden from scripts');
+  // owner cancels that (fake) order from the Orders tab
+  await p.click('text=Orders'); await p.waitForSelector('[data-ocancel]');
+  await p.evaluate(() => { window.confirm = () => true; });
+  await p.click('[data-ocancel][data-v="1"]');
+  await p.waitForSelector('[data-ocancel][data-v="0"]');
+  assert.match(await p.textContent('#pane'), /Cancelled/);
   await ctx.close();
 });
 

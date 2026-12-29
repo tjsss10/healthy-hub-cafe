@@ -51,3 +51,11 @@ To report a problem: see `/.well-known/security.txt` on the live site.
 - **Excel link shared by mistake**: Dashboard → Excel & backups → **New Excel link**, then reconnect Excel.
 - **Restore a backup**: download the backup file (dashboard, or Vercel → Storage → backups/), then on a computer with the project: `BLOB_READ_WRITE_TOKEN=… node scripts/restore.js healthy-hub-backup-2027-01-05.json`. The restore test runs in `npm test`.
 - **Bad release**: Vercel → Deployments → previous deployment → **Instant Rollback**.
+
+## Fake or test orders
+In the owner dashboard, Orders tab: **Cancel** crosses an order out. It stays in the list and the Excel sheet
+(marked CANCELLED) but is left out of every total. **Restore** undoes it. An order already paid online can't be
+cancelled here: refund it in Razorpay first.
+
+## Nightly backup
+Only Vercel's scheduler can start it (or a request carrying `CRON_SECRET`, if that is set). Anyone else gets 401.

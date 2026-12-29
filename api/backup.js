@@ -12,6 +12,9 @@ module.exports = wrap(async (req, res) => {
   const cs = process.env.CRON_SECRET || '';
   const fromCron = cs && auth.eq(String(req.headers.authorization || ''), 'Bearer ' + cs);
   if (cs && !fromCron) return send(res, 401, { error: 'Cron only' });
+  // No CRON_SECRET: only Vercel's scheduler (user agent vercel-cron/...) gets through, so random visitors
+  // never even cause a storage read.
+  if (!cs && !/^vercel-cron\//.test(String(req.headers['user-agent'] || ''))) return send(res, 401, { error: 'Cron only' });
   const d0 = await db.load({ fresh: true });
   if (!fromCron && d0.lastBackup && Date.now() - Date.parse(d0.lastBackup) < 20 * 3600e3) return send(res, 200, { ok: true, skipped: 'recent' });
   const day = P.today(), prev = P.addDays(day.slice(0, 7) + '-01', -1).slice(0, 7);

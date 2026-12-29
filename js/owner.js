@@ -96,7 +96,7 @@
     const due = live.filter(x => x.extrasStatus === 'due').reduce((s, x) => s + x.extrasAmt, 0);
     const soon = act.filter(m => m.daysLeft <= 7 || m.left <= 3).length;
     const sales = d.renewals.filter(r => r.t.slice(0, 7) === month).reduce((s, r) => s + (r.paid || 0), 0);
-    const ords = d.orders || [], tod = ords.filter(o => o.day === d.today);
+    const ords = (d.orders || []).filter(o => o.status !== 'cancelled'), tod = ords.filter(o => o.day === d.today);
     return `<div class="kpis">
       <div class="kpi"><small>Orders today</small><b>${tod.length}</b></div>
       <div class="kpi"><small>Order sales today</small><b>${inr(tod.reduce((s, o) => s + o.total, 0))}</b></div>
@@ -146,22 +146,22 @@
     const d = S.data;
     let rows = (d.orders || []).slice().reverse();
     if (S.ordDay === 'today') rows = rows.filter(o => o.day === d.today);
-    if (S.ordDay === 'open') rows = rows.filter(o => o.status !== 'paid');
+    if (S.ordDay === 'open') rows = rows.filter(o => o.status !== 'paid' && o.status !== 'cancelled');
     if (S.ordBranch !== 'all') rows = rows.filter(o => (o.branch || '').startsWith(S.ordBranch));
-    const sum = rows.reduce((s, o) => s + o.total, 0);
+    const sum = rows.filter(o => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0);
     $('#pane').innerHTML = `
       <div class="bar">${[['today', 'Today'], ['open', 'Money not confirmed'], ['all', 'Last 2 months']].map(([k, v]) => `<button class="chip ${S.ordDay === k ? 'on' : ''}" data-od="${k}">${v}</button>`).join('')}
         <select class="in" id="oBr" style="flex:0 1 230px;height:38px">${[['all', 'All branches'], ...H.branches.map(b => [b.name, b.label])].map(([k, v]) => `<option value="${k}" ${S.ordBranch === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <p style="margin:-4px 0 12px;font-weight:800;color:var(--green)">${rows.length} order${rows.length === 1 ? '' : 's'} · ${inr(sum)}</p>
       ${rows.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>Time</th><th>Customer</th><th>Items</th><th class="r">Total</th><th>Payment</th><th class="hide-m">Branch</th><th></th></tr></thead><tbody>
-      ${rows.slice(0, 400).map(o => `<tr>
+      ${rows.slice(0, 400).map(o => `<tr${o.status === 'cancelled' ? ' style="opacity:.45;text-decoration:line-through"' : ''}>
         <td>${tShort(o.t)}<br><small style="color:var(--muted)">${esc(o.ref)}</small></td>
         <td class="who"><b>${esc(o.name)}</b><small>${({ pickup: 'Pick up', dine: 'Dine in', delivery: 'Delivery' })[o.mode] || ''}${o.verified === false ? ' · <span title="This device did not pass the bot check. Confirm the order before cooking.">unverified</span>' : ''}</small></td>
         <td style="min-width:200px">${o.items.map(i => `${i.n === 'C' ? '' : `<b>#${i.n}</b> `}${esc(i.name)} ×${i.qty}${i.addons ? `<br><small style="color:var(--muted)">+ ${esc(i.addons)}</small>` : ''}`).join('<br>')}</td>
         <td class="r"><b>${inr(o.total)}</b></td>
-        <td><span class="pill ${o.status === 'paid' ? 'ok' : o.pay === 'counter' ? 'soon' : 'due'}">${o.status === 'paid' ? (o.pay === 'online' ? 'Paid online' : 'Received') : o.pay === 'upi' ? 'UPI — check Paytm' : 'Pay at counter'}</span></td>
+        <td><span class="pill ${o.status === 'paid' ? 'ok' : o.pay === 'counter' ? 'soon' : 'due'}">${o.status === 'cancelled' ? 'Cancelled' : o.status === 'paid' ? (o.pay === 'online' ? 'Paid online' : 'Received') : o.pay === 'upi' ? 'UPI — check Paytm' : 'Pay at counter'}</span></td>
         <td class="hide-m">${esc((o.branch || '').split(' (')[0])}</td>
-        <td>${o.pay !== 'online' ? `<button class="act ${o.status === 'paid' ? '' : 't'}" data-opaid="${o.id}" data-ym="${o.day.slice(0, 7)}" data-v="${o.status === 'paid' ? 0 : 1}">${o.status === 'paid' ? 'Undo' : 'Money received'}</button>` : ''}</td></tr>`).join('')}
+        <td><div class="acts">${o.status === 'cancelled' ? `<button class="act" data-ocancel="${o.id}" data-ym="${o.day.slice(0, 7)}" data-v="0">Restore</button>` : `${o.pay !== 'online' ? `<button class="act ${o.status === 'paid' ? '' : 't'}" data-opaid="${o.id}" data-ym="${o.day.slice(0, 7)}" data-v="${o.status === 'paid' ? 0 : 1}">${o.status === 'paid' ? 'Undo' : 'Money received'}</button>` : ''}${o.status !== 'paid' ? `<button class="act" data-ocancel="${o.id}" data-ym="${o.day.slice(0, 7)}" data-v="1" title="Fake, test or never collected">Cancel</button>` : ''}`}</div></td></tr>`).join('')}
       </tbody></table></div>` : `<div class="empty">${S.ordDay === 'today' ? 'No app orders yet today. They appear here by themselves.' : 'Nothing here.'}</div>`}`;
     $('#oBr').onchange = e => { S.ordBranch = e.target.value; paneOrders(); };
   }
@@ -308,6 +308,7 @@
     const f = e.target.closest('[data-f]'); if (f) { S.filter = f.dataset.f; paneMembers(); return; }
     const md = e.target.closest('[data-md]'); if (md) { S.mealsDay = md.dataset.md; paneMeals(); return; }
     const od = e.target.closest('[data-od]'); if (od) { S.ordDay = od.dataset.od; paneOrders(); return; }
+    const oc = e.target.closest('[data-ocancel]'); if (oc) { const c = oc.dataset.v === '1'; if (c && !confirm('Cancel this order? It stays in the list, crossed out, and is left out of all totals.')) return; try { await api('order-cancel', { id: oc.dataset.ocancel, ym: oc.dataset.ym, cancel: c }); toast(c ? 'Order cancelled' : 'Order restored'); load(); } catch (er) { toast(er.message, true); } return; }
     const op = e.target.closest('[data-opaid]'); if (op) { try { await api('order-paid', { id: op.dataset.opaid, ym: op.dataset.ym, paid: op.dataset.v === '1' }); toast(op.dataset.v === '1' ? 'Marked as received' : 'Undone'); load(); } catch (er) { toast(er.message, true); } return; }
     const up = e.target.closest('[data-unpaid]'); if (up) { try { await api('extras-unpaid', { id: up.dataset.unpaid }); toast('Marked as not received — next pass meal is locked'); load(); } catch (er) { toast(er.message, true); } return; }
     const sv = e.target.closest('[data-serve]'); if (sv) return serveModal(member(sv.dataset.serve));
