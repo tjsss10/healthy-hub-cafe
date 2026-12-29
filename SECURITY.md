@@ -86,3 +86,10 @@ not allowed by the CSP, and it only turns on if PAYMENT_GATEWAY=razorpay is set 
 - The push keys are derived from the server secret (no extra env var). Phones are stored owner-only (max 10),
   never in backups, and only real push services (Google, Apple, Mozilla, Microsoft) are accepted as addresses.
 - Each new order sends one alert: total, name, items, pick-up/dine/delivery, payment and branch.
+
+## Why payments use "save QR → scan from gallery"
+Google Pay (and other UPI apps) only accept payment links from websites when a payment gateway signs them for a
+verified merchant. A plain link to the cafe's business UPI ID opens the app and takes the PIN, then the bank rejects
+it. Scanning the cafe's QR is a normal shop payment and always works, so the pay screen saves the official QR
+(assets/brand/cafe-upi-qr.jpg) and the app buttons only open the UPI app. For one-tap payment with automatic
+confirmation, connect a gateway (Paytm Payment Gateway: 0% on UPI for small businesses).

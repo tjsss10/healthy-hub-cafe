@@ -4,7 +4,7 @@
 //   only accepted on the real push services (Google, Apple, Mozilla, Microsoft), so this can never be
 //   used to make the server call some other address.
 const crypto = require('crypto');
-const webpush = require('web-push');
+let webpush = null; // loaded only when an alert is sent, so other requests start faster
 
 const SECRET = process.env.SESSION_SECRET || process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID || process.env.OWNER_PASSWORD || '';
 let KEYS = null;
@@ -38,6 +38,7 @@ async function send(subs, payload, { timeout = 4000 } = {}) {
   const k = keys(); if (!k) return [];
   const list = Object.entries(subs || {});
   if (!list.length) return [];
+  webpush = webpush || require('web-push');
   const body = JSON.stringify(payload).slice(0, 3000);
   const gone = [];
   await Promise.race([

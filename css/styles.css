@@ -1113,3 +1113,15 @@ html[data-theme=dark] .xq-s button{background:rgba(255,255,255,.1);color:var(--i
 /* Cloudflare Turnstile bot check (only visible when Cloudflare asks for a tick) */
 .ts-box{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9999}
 .ts-box:empty{display:none}
+
+/* pay: 3 steps (save QR → scan from gallery in the UPI app → type amount + PIN) */
+.pay-steps{list-style:none;counter-reset:ps;display:grid;gap:14px;margin:4px 0 0;padding:0}
+.pay-steps>li{counter-increment:ps;position:relative;padding-left:36px;font-size:14px;line-height:1.45;color:rgba(255,255,255,.88);display:grid;gap:9px}
+.pay-steps>li::before{content:counter(ps);position:absolute;left:0;top:-1px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;background:#D9773F;color:#fff}
+html[data-theme=dark] .pay-steps>li::before{background:#F5A524;color:#1B1408}
+.pay-steps b{color:#fff}
+.pay-steps .upi-apps>.upi-app{flex:0 0 calc((100% - 24px)/4);padding:10px 2px 8px;font-size:11px}
+.pay-steps .upi-app i{width:36px;height:36px;font-size:15px;border-radius:11px}
+.mx-steps>li{color:inherit}.mx-steps b{color:inherit}
+.mx-steps{text-align:left;margin:6px 0 12px}
+.pay-steps .ps-t{display:block}.pay-steps .amt-chip b{color:#18261C}

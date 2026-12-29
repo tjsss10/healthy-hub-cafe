@@ -124,5 +124,5 @@ const codeHash = c => crypto.createHmac('sha256', KEY_PEPPER).update(String(c).t
 const feedKey = (v = 1) => crypto.createHmac('sha256', KEY_FEED).update(v === 1 ? 'excel-feed-v1' : 'excel-feed-v' + v).digest('base64url').slice(0, 24);
 const feedOk = (k, v = 1) => !!SECRET && typeof k === 'string' && eq(k, feedKey(v));
 
-module.exports = { hasSecret, sha, eq, newSession, endSessions, sessionOf, setCookie, clearCookie, logoutHash, pruneSessions, COOKIE,
+module.exports = { tokenOf, hasSecret, sha, eq, newSession, endSessions, sessionOf, setCookie, clearCookie, logoutHash, pruneSessions, COOKIE,
   ticket, readTicket, hashPin, pinOk, newPin, ownerPasswordOk, ownerPassHash, ownerConfigured, seal, open, hotp, totpCheck, newTotpSecret, recoveryCodes, codeHash, feedKey, feedOk };

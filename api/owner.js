@@ -137,6 +137,7 @@ module.exports = wrap(async (req, res) => {
       return send(res, 200, { ok: true });
     }
 
+    if (!auth.tokenOf(req, 'o')) { auth.clearCookie(res, 'o'); return send(res, 401, { error: 'Please log in again.' }); } // no cookie: answer at once, no storage read
     const d0 = await db.load({ fresh: true });
     const who = auth.sessionOf(req, d0, 'o');
     if (!who || !who.mfa) { auth.clearCookie(res, 'o'); return send(res, 401, { error: 'Please log in again.' }); }

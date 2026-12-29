@@ -16,8 +16,12 @@
   let tT;
   const toast = (m, bad) => { const t = $('#toast'); t.textContent = m; t.className = 'toast on' + (bad ? ' bad' : ''); clearTimeout(tT); tT = setTimeout(() => t.className = 'toast', 2600); };
   async function api(a, body) {
-    const r = await fetch('/api/owner?a=' + a, { method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin',
-      headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+    let r;
+    try { r = await fetch('/api/owner?a=' + a, { method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin', signal: ctl.signal,
+      headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }
+    catch (e) { throw Object.assign(new Error('The internet is slow or offline. Check the connection and try again.'), { net: true }); }
+    finally { clearTimeout(tm); }
     const j = await r.json().catch(() => ({}));
     if (r.status === 401 && !['login', 'login-code'].includes(a)) { S.data = null; login(); throw new Error('Please log in again.'); }
     if (!r.ok) throw Object.assign(new Error(j.message || j.error || 'Could not reach the server.'), { code: j.error });
@@ -92,7 +96,11 @@
       if (before && (S.data.orders || []).some(o => !before.has(o.id))) chime();
       if (!P.checked) checkPush();
     }
-    catch (e) { if (S.data !== null || !/log in/i.test(e.message)) app.innerHTML = `<div class="err" style="margin-top:30px">${esc(e.message)}</div>`; }
+    catch (e) {
+      if (e.net && !S.data) { app.innerHTML = `<div class="login"><h2 class="serif">Can't connect</h2><p>${esc(e.message)}</p><button class="btn p" id="retry" style="width:100%;margin-top:14px">Try again</button></div>`; $('#retry').onclick = () => { app.innerHTML = '<div class="empty" style="margin-top:30px">Loading…</div>'; load(); }; return; }
+      if (e.net) { toast(e.message, true); return; }
+      if (S.data !== null || !/log in/i.test(e.message)) app.innerHTML = `<div class="err" style="margin-top:30px">${esc(e.message)}</div>`;
+    }
   }
 
   function kpis() {
