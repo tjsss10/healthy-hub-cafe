@@ -515,23 +515,19 @@
     $('#oWhenLbl').textContent = dl ? 'Deliver in' : 'Ready in';
     updateReady();
   }
+  // Kept short on purpose: meal, customer name, branch and price (plus the address for home delivery)
   function orderMessage() {
-    const t = trayTotals(), dl = ord.mode === 'delivery', modeTxt = { pickup: 'Pick up at counter', dine: 'Eat at the cafe', delivery: 'HOME DELIVERY' }[ord.mode];
-    const lines = tray.map(l => { const m = metaOf(l), d = lineDetail(l); return `${m.custom ? '*CUSTOM*' : '*#' + m.num + '*'} ${m.code} \u00d7${l.qty}${d ? '\n   \u21b3 ' + d : ''}`; });
+    const t = trayTotals();
+    const meals = tray.map(l => { const m = metaOf(l), opt = [l.choice, l.rice].filter(x => x && !String(m.code).toLowerCase().includes(String(x).toLowerCase())).join(', ');
+      return `${m.custom ? 'Custom plate' : m.code}${opt ? ` (${opt})` : ''} \u00d7${l.qty}`; }).join(', ');
+    const paid = ord.payLater ? 'pay at counter' : 'paid by UPI';
     return [
-      '*NEW ORDER \u00b7 The Healthy Hub Cafe*',
-      `Name: *${ord.name.trim()}*`,
+      `*New order*`,
+      `Meal: ${meals}`,
+      `Name: ${ord.name.trim()}`,
       `Branch: ${ord.branch}`,
-      `${modeTxt} \u00b7 ${ord.when ? `${dl ? 'deliver' : 'ready'} by *${readyAt()}* (in ${ord.when} min)` : '*ASAP*'}`,
-      ...(dl ? [`Address: ${ord.addr.trim()}`, ...(ord.land.trim() ? [`Landmark: ${ord.land.trim()}`] : []), ...(ord.loc ? [`Map pin: ${ord.loc}`] : [])] : []),
-      '',
-      ...lines,
-      '',
-      `Total: *${inr(t.price)}* \u00b7 ${t.items} item${t.items > 1 ? 's' : ''}`,
-      ...(ord.pid ? [ord.pidOk ? `Payment: *PAID ${inr(ord.paidAmt || t.price)} online \u2705 verified*` : `Payment: *ONLINE \u2014 NOT VERIFIED, check Razorpay before cooking*`, `Payment ID: ${ord.pid} \u00b7 Ref ${payRef()}`] : ord.payLater
-        ? [`Payment: *NOT PAID \u2014 will pay ${inr(t.price)} at the counter*`, `Ref ${payRef()}`]
-        : [`Payment: *PAID ${inr(t.price)} by UPI*`, (ord.utr || '').trim() ? `UPI txn ID: *${ord.utr.trim()}* \u00b7 Ref ${payRef()}` : `Paid at *${new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}* \u00b7 Ref ${payRef()}`, `_Please match ${inr(t.price)} in Paytm before cooking_`]),
-      '_Sent from the Healthy Hub menu app_',
+      `Price: *${inr(t.price)}* (${paid})`,
+      ...(ord.mode === 'delivery' ? [`Deliver to: ${ord.addr.trim()}${ord.land.trim() ? ', ' + ord.land.trim() : ''}`] : []),
     ].join('\n');
   }
   const upiLink = amount => `upi://pay?pa=${contact.upiId}&pn=${encodeURIComponent(contact.upiName)}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent((payRef() + ' ' + (ord.name || '').trim()).trim().slice(0, 40))}`;
@@ -612,18 +608,36 @@
       { ...app('WhatsApp', 'W', '#1FA855', 'com.whatsapp', 'whatsapp://'), svg: 'i-wa' },
     ].filter(a => a.href);
   }
+  // A UPI QR with the amount already in it: scanning it (also from the gallery) fills in the price in the UPI app
+  const amountQr = amt => `upi://pay?pa=${contact.upiId}&pn=${encodeURIComponent(contact.upiName)}&am=${Number(amt).toFixed(2)}&cu=INR&tn=${encodeURIComponent(('Order ' + payRef()).slice(0, 30))}`;
+  function amountQrPng(amt) { // plain black-on-white for the most reliable scanning, with the amount written on it
+    const q = qrcode(0, 'M'); q.addData(amountQr(amt)); q.make();
+    const n = q.getModuleCount(), W = 1080, H = 1350, box = 840, cell = Math.floor(box / (n + 8)), size = cell * (n + 8), ox = (W - size) / 2, oy = 330;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+    g.fillStyle = '#F7F1E6'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#1D4A2D'; g.font = '700 54px Georgia, serif'; g.textAlign = 'center'; g.fillText('The Healthy Hub Cafe', W / 2, 110);
+    g.fillStyle = '#B4532A'; g.font = '800 112px system-ui, sans-serif'; g.fillText('Pay \u20b9' + amt, W / 2, 240);
+    g.fillStyle = '#fff'; g.fillRect(ox, oy, size, size); g.fillStyle = '#111';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(ox + (c + 4) * cell, oy + (r + 4) * cell, cell, cell);
+    g.fillStyle = '#1D4A2D'; g.font = '600 40px system-ui, sans-serif';
+    g.fillText('Scan with any UPI app \u00b7 amount is filled in', W / 2, oy + size + 80);
+    g.fillStyle = '#6B6B6B'; g.font = '500 30px ui-monospace, Menlo, Consolas, monospace'; g.fillText(contact.upiId + ' \u00b7 Order ' + payRef(), W / 2, oy + size + 135);
+    return new Promise(res => cv.toBlob(res, 'image/png'));
+  }
   let qrBlob = null;
   const loadQr = () => qrBlob ? Promise.resolve(qrBlob) : fetch(QR_FILE).then(r => r.blob()).then(b => (qrBlob = b));
   // Save the cafe's official QR to the phone: share sheet ("Save image" / "Save to Photos") where it exists, else a download
-  async function saveCafeQr() {
+  async function saveCafeQr(amt) {
     SFX.play('select');
     try {
-      const b = await loadQr(), f = new File([b], 'HealthyHub-UPI-QR.jpg', { type: 'image/jpeg' });
+      const b = amt ? await amountQrPng(amt) : await loadQr();
+      const fname = amt ? `HealthyHub-Pay-${amt}.png` : 'HealthyHub-UPI-QR.jpg';
+      const f = new File([b], fname, { type: b.type || 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [f] })) {
         try { await navigator.share({ files: [f], title: 'Healthy Hub Cafe UPI QR' }); toast('Saved? Now open your UPI app → Scan → gallery'); return; }
         catch (e) { if (e && e.name === 'AbortError') return; }
       }
-      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'HealthyHub-UPI-QR.jpg'; document.body.appendChild(a); a.click(); a.remove();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = fname; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       toast(isIOS ? 'If it opened, press and hold the QR → Save to Photos' : 'QR saved to your phone — open your UPI app → Scan → gallery');
     } catch (e) { toast('Press and hold the QR below → Save image', false); }
@@ -658,18 +672,18 @@
         <div class="pay-box">
           <p class="pay-box-h"><b>Pay from this phone in 3 steps</b><span>Works with every UPI app</span></p>
           <ol class="pay-steps">
-            <li><span class="ps-t"><b>Save the cafe’s QR</b> to your phone</span>
-              <button class="btn terra block-w" data-save-cafe-qr data-sfx="none"><svg><use href="#i-down"/></svg>Save QR to phone</button></li>
+            <li><span class="ps-t"><b>Save the payment QR</b>: ${inr(t.price)} is already inside it</span>
+              <button class="btn terra block-w" data-save-cafe-qr data-amt="${t.price}" data-sfx="none"><svg><use href="#i-down"/></svg>Save ${inr(t.price)} QR to phone</button></li>
             <li><span class="ps-t"><b>Open your UPI app</b> → <b>Scan</b> → tap the <b>gallery / photo</b> icon → pick the saved QR</span>
               ${upiApps().length ? `<div class="upi-apps">${appButtons()}</div>` : ''}</li>
-            <li><span class="ps-t">Type <b>${inr(t.price)}</b> and enter your UPI PIN</span>
-              <button class="amt-chip" data-copy-amt data-sfx="none"><span>Amount</span><b>${inr(t.price)}</b><em><svg><use href="#i-copy"/></svg>Copy</em></button></li>
+            <li><span class="ps-t">Check <b>${inr(t.price)}</b> is filled in, then enter your UPI PIN</span>
+              <button class="amt-chip" data-copy-amt data-sfx="none"><span>If it’s empty, type</span><b>${inr(t.price)}</b><em><svg><use href="#i-copy"/></svg>Copy</em></button></li>
           </ol>
         </div>
         <p class="pay-or"><span>or scan with another phone</span></p>
-        <div class="qr-card"><div class="qr-wrap">${qrSvg(contact.upiQr)}<i class="qr-scan"></i></div>
+        <div class="qr-card"><div class="qr-wrap">${qrSvg(amountQr(t.price))}<i class="qr-scan"></i></div>
           <div class="qr-id"><span>UPI ID</span><b>${contact.upiId}</b><button data-copy-upi aria-label="Copy UPI ID"><svg><use href="#i-copy"/></svg></button></div>
-          <p class="qr-apps">Same as the Paytm QR at the counter</p></div>
+          <p class="qr-apps">${inr(t.price)} fills in when you scan</p></div>
         <div class="pay-done">
           <p class="pd-h"><b>Paid?</b> Send your order to the kitchen</p>
           <a class="btn wa block-w" id="waOrder" href="#" target="_blank" rel="noopener" data-sfx="none"><svg><use href="#i-wa"/></svg>I've paid · place order</a>
@@ -696,8 +710,8 @@
   $('#pay').addEventListener('input', e => { if (e.target.id === 'oUtr') { ord.utr = e.target.value; e.target.classList.remove('bad'); saveOrd(); updateUtr(); } });
   $('#pay').addEventListener('click', e => {
     if (e.target.closest('[data-pay-close]')) { closePay(); return; }
-    if (e.target.closest('[data-upi-app]')) { payTried = true; try { navigator.clipboard && navigator.clipboard.writeText(String(trayTotals().price)).catch(() => {}); } catch (er) {} toast('In the app: Scan \u2192 gallery \u2192 pick the QR \u2192 type ' + inr(trayTotals().price), true); SFX.play('select'); return; }
-    if (e.target.closest('[data-save-cafe-qr]')) { saveCafeQr(); return; }
+    if (e.target.closest('[data-upi-app]')) { payTried = true; try { navigator.clipboard && navigator.clipboard.writeText(String(trayTotals().price)).catch(() => {}); } catch (er) {} toast('In the app: Scan \u2192 gallery \u2192 pick the saved QR \u2192 check ' + inr(trayTotals().price) + ' \u2192 PIN', true); SFX.play('select'); return; }
+    { const sq = e.target.closest('[data-save-cafe-qr]'); if (sq) { saveCafeQr(+sq.dataset.amt || 0); return; } }
     if (e.target.closest('[data-copy-upi]')) { (navigator.clipboard ? navigator.clipboard.writeText(contact.upiId) : Promise.reject()).then(() => toast('UPI ID copied'), () => toast(contact.upiId)); SFX.play('tick'); return; }
     const gwb = e.target.closest('#gwPay'); if (gwb) { SFX.play('select'); gwCheckout(gwb); return; }
     if (e.target.closest('#gwSend')) { SFX.play('add'); setTimeout(() => { ord.ref = ''; ord.pid = ''; saveOrd(); }, 400); return; }
@@ -1253,7 +1267,7 @@
       }
       if (e.target.closest('#mPaidUpi')) return claimExtras(e.target.closest('#mPaidUpi'));
       if (e.target.closest('#mPayLater')) { passDone(mem.last); return; }
-      if (e.target.closest('[data-save-cafe-qr]')) { saveCafeQr(); return; }
+      { const sq = e.target.closest('[data-save-cafe-qr]'); if (sq) { saveCafeQr(+sq.dataset.amt || 0); return; } }
       if (e.target.closest('[data-upi-app]')) { try { navigator.clipboard && navigator.clipboard.writeText(String(mem.last.meal.extrasAmt)).catch(() => {}); } catch (er) {} toast('In the app: Scan → gallery → pick the QR → type ₹' + mem.last.meal.extrasAmt); return; }
       if (e.target.closest('#mConfirm')) confirmPass(e.target.closest('#mConfirm'));
     };
@@ -1326,12 +1340,12 @@
         <div class="mx-amt">${inr(amt)}</div>
         <p class="mx-to">to <b>${contact.upiName}</b> · ${contact.upiId}</p>
         <ol class="pay-steps mx-steps">
-          <li><button class="btn primary block-w" data-save-cafe-qr data-sfx="none"><svg><use href="#i-down"/></svg>Save QR to phone</button></li>
+          <li><button class="btn primary block-w" data-save-cafe-qr data-amt="${amt}" data-sfx="none"><svg><use href="#i-down"/></svg>Save ${inr(amt)} QR to phone</button></li>
           <li><span class="ps-t">Open your UPI app → <b>Scan</b> → <b>gallery</b> → pick the QR</span>${upiApps().length ? `<div class="upi-apps">${appButtons()}</div>` : ''}</li>
-          <li><span class="ps-t">Type <b>${inr(amt)}</b> → UPI PIN</span></li>
+          <li><span class="ps-t">Check <b>${inr(amt)}</b> is filled in → UPI PIN</span></li>
         </ol>
         <p class="mx-or">or scan with another phone</p>
-        <div class="mx-qr">${qrSvg(contact.upiQr)}</div>
+        <div class="mx-qr">${qrSvg(amountQr(amt))}</div>
       </div>
       <button class="btn primary block-w" id="mPaidUpi" data-sfx="none"><svg><use href="#i-check"/></svg>I've paid ${inr(amt)}</button>
       <button class="mem-later" id="mPayLater">I'll pay at the counter</button>

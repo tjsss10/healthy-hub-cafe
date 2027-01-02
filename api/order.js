@@ -10,16 +10,14 @@ const db = require('./_db');
 const P = require('./_pass');
 const push = require('./_push');
 
-const payTxt = { online: 'Paid online', upi: 'UPI — check Paytm', counter: 'Pay at counter' };
-const modeTxt = { pickup: 'Pick up', dine: 'Dine in', delivery: 'Delivery' };
 async function alertOwner(o) {
   const d = await db.load();
   const subs = d.pushSubs || {};
   if (!Object.keys(subs).length) return;
-  const items = o.items.map(i => `${i.n === 'C' ? '' : '#' + i.n + ' '}${i.name} ×${i.qty}`).join(', ');
+  const items = o.items.map(i => `${i.name} ×${i.qty}`).join(', ');
   const gone = await push.send(subs, {
     title: `New order · ₹${o.total}${o.verified === false ? ' · unverified' : ''}`,
-    body: `${o.name} · ${items}`.slice(0, 220) + `\n${modeTxt[o.mode] || ''} · ${payTxt[o.pay] || ''} · ${(o.branch || '').split(' (')[0]}`,
+    body: `${items}`.slice(0, 180) + `\n${o.name} · ${o.branch || ''}`,
     tag: o.id, url: '/owner.html#orders', t: Date.now(),
   });
   if (gone.length) await db.update(dd => { for (const id of gone) if (dd.pushSubs) delete dd.pushSubs[id]; }).catch(() => {});

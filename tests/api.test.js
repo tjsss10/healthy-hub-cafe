@@ -378,7 +378,7 @@ describe('order alerts (web push)', () => {
       const c = client();
       assert.equal((await c.call('/api/order', { method: 'POST', body })).status, 200);
       assert.equal(calls.length, 1); assert.equal(calls[0].n, 1);
-      assert.match(calls[0].payload.title, /New order · ₹\d+/); assert.match(calls[0].payload.body, /Neha/); assert.match(calls[0].payload.body, /Pick up · Pay at counter · Amanora/);
+      assert.match(calls[0].payload.title, /New order · ₹\d+/); assert.match(calls[0].payload.body, /Neha/); assert.match(calls[0].payload.body, /Neha · Amanora \(Velox Fitness\)/);
       await c.call('/api/order', { method: 'POST', body }); // same ref+name today = same order
       assert.equal(calls.length, 1, 'no second alert for the same order');
     } finally { push.send = real; }
