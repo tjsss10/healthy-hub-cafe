@@ -52,7 +52,7 @@ module.exports = wrap(async (req, res) => {
       if (payId && d.orders.some(o => o.payId === payId && !(o.ref === ref && o.name === name))) throw Object.assign(new Error('This payment was already used for another order.'), { status: 409 });
       const old = d.orders.find(o => o.ref === ref && o.day === day && o.name === name);
       const o = old || { id: crypto.randomBytes(5).toString('hex'), t: new Date().toISOString(), day };
-      Object.assign(o, { ref, name, branch: clean(b.branch, 80), mode: ['pickup', 'dine', 'delivery'].includes(b.mode) ? b.mode : 'pickup',
+      Object.assign(o, { ref, name, branch: clean(b.branch, 80), mode: ['pickup', 'dine'].includes(b.mode) ? b.mode : 'pickup',
         items, qty: items.reduce((s, i) => s + i.qty, 0), total, verified: ok, pay, payId: payId || o.payId || '', status: o.status || (pay === 'online' ? 'paid' : 'open') });
       if (pay === 'online') o.status = 'paid';
       if (!old) { if (d.orders.length >= 5000) throw Object.assign(new Error('Too many orders this month.'), { status: 429 }); d.orders.push(o); }

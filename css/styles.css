@@ -1125,3 +1125,13 @@ html[data-theme=dark] .pay-steps>li::before{background:#F5A524;color:#1B1408}
 .mx-steps>li{color:inherit}.mx-steps b{color:inherit}
 .mx-steps{text-align:left;margin:6px 0 12px}
 .pay-steps .ps-t{display:block}.pay-steps .amt-chip b{color:#18261C}
+
+/* gym address on the order form */
+.o-gym{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding:11px 12px;border-radius:14px;text-decoration:none;color:var(--ink);background:rgba(110,156,61,.1);border:1px solid rgba(110,156,61,.28)}
+.o-gym>svg{width:20px;height:20px;color:var(--green);flex:none;margin-top:1px}
+.o-gym span{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.o-gym b{font-size:14px}.o-gym small{font-size:12.5px;color:var(--muted)}
+.o-gym em{font-style:normal;font-size:12.5px;color:var(--green-2);font-weight:600;margin-top:3px}
+.o-gym i{font-style:normal;font-size:12px;font-weight:700;color:var(--green);padding:4px 9px;border-radius:999px;border:1px solid rgba(110,156,61,.4);flex:none;align-self:center}
+html[data-theme=dark] .o-gym{background:rgba(166,214,142,.08);border-color:rgba(166,214,142,.25)}
+html[data-theme=dark] .o-gym em{color:#A6D68E}

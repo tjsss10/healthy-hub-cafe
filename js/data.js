@@ -324,7 +324,6 @@ window.HH = (() => {
     whatsapp2: '918600701393',
     phone2Display: '86007 01393',
     instagram: 'thehealthyhubcafe',
-    delivery: 'Free home delivery within a 1 km radius.',
     // The cafe's UPI ID (from their Paytm QR). Every order-ahead is paid here first.
     upiId: 'paytm.s3x1kqs@pty',
     upiName: 'The Healthy Hub',

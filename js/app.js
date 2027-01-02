@@ -470,18 +470,11 @@
         <label class="o-label" for="oName">Your name</label>
         <input class="o-input" id="oName" autocomplete="given-name" placeholder="So the chef can call your order" value="${esc(ord.name)}">
         <p class="o-label">How</p>
-        <div class="opts" data-okey="mode">${[['pickup', 'Pick up at counter'], ['dine', 'Eat at the cafe'], ['delivery', 'Home delivery']].map(([v, l]) => `<button class="opt ${v === ord.mode ? 'on' : ''}" data-val="${v}">${l}</button>`).join('')}</div>
-        <label class="o-label" for="oBranch" id="oBranchLbl">${ord.mode === 'delivery' ? 'Nearest branch' : 'Branch'}</label>
+        <div class="opts" data-okey="mode">${[['pickup', 'Pick up at counter'], ['dine', 'Eat at the cafe']].map(([v, l]) => `<button class="opt ${v === ord.mode ? 'on' : ''}" data-val="${v}">${l}</button>`).join('')}</div>
+        <label class="o-label" for="oBranch">Your gym</label>
         <select class="o-input" id="oBranch">${branches.map(b => `<option ${b.label === ord.branch ? 'selected' : ''}>${b.label}</option>`).join('')}</select>
-        <div id="oAddrWrap" ${ord.mode === 'delivery' ? '' : 'hidden'}>
-          <div class="o-deliv"><svg><use href="#i-scooter"/></svg><span><b>Free delivery within 1 km</b> of the branch. Further away? The cafe confirms the charge on WhatsApp.</span></div>
-          <label class="o-label" for="oAddr">Delivery address</label>
-          <textarea class="o-input" id="oAddr" rows="2" autocomplete="street-address" placeholder="Flat / house no., building, street">${esc(ord.addr)}</textarea>
-          <label class="o-label" for="oLand">Landmark</label>
-          <input class="o-input" id="oLand" placeholder="Near…" value="${esc(ord.land)}">
-          <button class="btn ghost block-w o-loc ${ord.loc ? 'got' : ''}" id="oLoc" type="button"><svg><use href="#i-pin"/></svg><span>${ord.loc ? 'Location added ✓ — tap to update' : 'Add my exact location (Google Maps pin)'}</span></button>
-        </div>
-        <p class="o-label" id="oWhenLbl">${ord.mode === 'delivery' ? 'Deliver in' : 'Ready in'}</p>
+        <div id="oGym">${gymCard()}</div>
+        <p class="o-label">Ready in</p>
         <div class="opts o-when" data-okey="when">${WHEN.map(w => `<button class="opt ${w === ord.when ? 'on' : ''}" data-val="${w}">${w ? w + ' min' : 'ASAP'}</button>`).join('')}</div>
         <p class="o-ready" id="oReady"></p>
         <p class="o-label">Payment</p>
@@ -494,28 +487,31 @@
       <p class="note">After paying, WhatsApp opens with your order typed out — just tap Send. All meals are freshly cooked to order. Macros are calculated from raw ingredient weights; add-ons not included. Custom plate prices are estimates the cafe confirms.</p>`;
     updateReady();
   }
-  /* ---------- order ahead via WhatsApp: delivery + payment ---------- */
-  // Every dish is cooked fresh: the earliest pickup / delivery slot is 20 minutes (more than 18 min cooking)
+  /* ---------- order ahead via WhatsApp: pick up at the gym + payment ---------- */
+  // Every dish is cooked fresh: the earliest pickup slot is 20 minutes (more than 18 min cooking)
   const WHEN = [20, 25, 30, 45, 60];
   const ord = Object.assign({ name: '', when: 20, mode: 'pickup', branch: branches[0].label, addr: '', land: '', loc: '', pay: 'counter' }, store.get('hh-order', {}));
+  if (!['pickup', 'dine'].includes(ord.mode)) ord.mode = 'pickup'; // home delivery is switched off for now
   if (!WHEN.includes(ord.when)) ord.when = WHEN.find(w => w >= ord.when) || WHEN[0];
   if (!branches.some(b => b.label === ord.branch)) ord.branch = (branches.find(b => b.gym === ord.branch) || branches[0]).label;
   const esc = v => String(v || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const payRef = () => { if (!ord.ref || ord.refAt < Date.now() - 3600e3) { ord.ref = 'HH-' + String(Math.floor(1000 + Math.random() * 9000)); ord.refAt = Date.now(); } return ord.ref; };
   const readyAt = () => new Date(Date.now() + ord.when * 60000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  // The selected gym's address, with a Maps link: order now, it's ready by the time you get there
+  const branchOf = () => branches.find(b => b.label === ord.branch) || branches[0];
+  function gymCard() {
+    const b = branchOf(), maps = `https://www.google.com/maps/search/${encodeURIComponent(b.gym + ' ' + b.area + ' Pune')}`;
+    return `<a class="o-gym" href="${maps}" target="_blank" rel="noopener"><svg><use href="#i-pin"/></svg><span><b>${esc(b.gym)} \u00b7 ${esc(b.name)}</b><small>${esc(b.area)}, Pune</small><em>Order now. Your plate is ready by the time you reach the gym.</em></span><i>Map</i></a>`;
+  }
   function updateReady() {
     const el = $('#oReady'); if (!el) return;
-    const dl = ord.mode === 'delivery';
-    el.innerHTML = ord.when ? `<svg><use href="#i-bolt"/></svg>${dl ? 'Arrives around' : 'Ready by'} <b>${readyAt()}</b>${dl ? '' : ' \u2014 perfect for straight after your workout'}` : `<svg><use href="#i-bolt"/></svg>${dl ? 'Out for delivery as soon as it\u2019s cooked' : 'The kitchen starts as soon as they see it'}`;
+    el.innerHTML = `<svg><use href="#i-bolt"/></svg>Ready by <b>${readyAt()}</b> at ${esc(branchOf().gym)} \u2014 perfect for straight after your workout`;
   }
   function refreshOrderUI() {
-    const dl = ord.mode === 'delivery';
-    $('#oAddrWrap').hidden = !dl;
-    $('#oBranchLbl').textContent = dl ? 'Nearest branch' : 'Branch';
-    $('#oWhenLbl').textContent = dl ? 'Deliver in' : 'Ready in';
+    const g = $('#oGym'); if (g) g.innerHTML = gymCard();
     updateReady();
   }
-  // Kept short on purpose: meal, customer name, branch and price (plus the address for home delivery)
+  // Kept short on purpose: meal, customer name, branch and price
   function orderMessage() {
     const t = trayTotals();
     const meals = tray.map(l => { const m = metaOf(l), opt = [l.choice, l.rice].filter(x => x && !String(m.code).toLowerCase().includes(String(x).toLowerCase())).join(', ');
@@ -527,7 +523,6 @@
       `Name: ${ord.name.trim()}`,
       `Branch: ${ord.branch}`,
       `Price: *${inr(t.price)}* (${paid})`,
-      ...(ord.mode === 'delivery' ? [`Deliver to: ${ord.addr.trim()}${ord.land.trim() ? ', ' + ord.land.trim() : ''}`] : []),
     ].join('\n');
   }
   const upiLink = amount => `upi://pay?pa=${contact.upiId}&pn=${encodeURIComponent(contact.upiName)}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent((payRef() + ' ' + (ord.name || '').trim()).trim().slice(0, 40))}`;
@@ -535,12 +530,10 @@
   $('#trayBody').addEventListener('input', e => {
     const id = e.target.id;
     if (id === 'oName') ord.name = e.target.value;
-    if (id === 'oAddr') ord.addr = e.target.value;
-    if (id === 'oLand') ord.land = e.target.value;
     if (id === 'oBranch') ord.branch = e.target.value;
     e.target.classList.remove('bad'); saveOrd();
   });
-  $('#trayBody').addEventListener('change', e => { if (e.target.id === 'oBranch') { ord.branch = e.target.value; saveOrd(); } });
+  $('#trayBody').addEventListener('change', e => { if (e.target.id === 'oBranch') { ord.branch = e.target.value; saveOrd(); refreshOrderUI(); } });
   $('#trayBody').addEventListener('click', e => {
     const opt = e.target.closest('[data-okey] .opt');
     if (opt) {
@@ -549,26 +542,12 @@
       if (k === 'mode') refreshOrderUI(); else updateReady();
       saveOrd(); return;
     }
-    const loc = e.target.closest('#oLoc');
-    if (loc) {
-      const lbl = $('span', loc);
-      if (!navigator.geolocation) { toast('Location isn\u2019t available here \u2014 add a landmark instead', false); return; }
-      lbl.textContent = 'Finding you\u2026';
-      try {
-        navigator.geolocation.getCurrentPosition(p => {
-          ord.loc = `https://maps.google.com/?q=${p.coords.latitude.toFixed(6)},${p.coords.longitude.toFixed(6)}`; saveOrd();
-          loc.classList.add('got'); lbl.textContent = 'Location added \u2713 \u2014 tap to update'; SFX.play('select'); toast('Map pin added to your order');
-        }, () => { lbl.textContent = 'Add my exact location (Google Maps pin)'; toast('Couldn\u2019t get your location \u2014 add a landmark instead', false); }, { enableHighAccuracy: true, timeout: 12000 });
-      } catch (err) { lbl.textContent = 'Add my exact location (Google Maps pin)'; toast('Location isn\u2019t available here', false); }
-      return;
-    }
     if (e.target.closest('#payOrder')) {
-      const dl = ord.mode === 'delivery';
-      const bad = !ord.name.trim() ? $('#oName') : (dl && !ord.addr.trim()) ? $('#oAddr') : null;
+      const bad = !ord.name.trim() ? $('#oName') : null;
       if (bad) {
         bad.classList.add('bad'); bad.focus({ preventScroll: true });
         bad.scrollIntoView({ behavior: 'smooth', block: 'center' }); SFX.play('remove'); SFX.buzz([20, 40, 20]);
-        toast(bad.id === 'oName' ? 'Add your name first' : 'Add your delivery address', false); return;
+        toast('Add your name first', false); return;
       }
       saveOrd(); showPay();
     }
@@ -1398,7 +1377,6 @@
   $('#waLink').href = waUrl('Hi Healthy Hub Cafe!');
   $('#waLink2').href = `https://wa.me/${contact.whatsapp2}?text=${encodeURIComponent('Hi Healthy Hub Cafe!')}`;
   $('#waCustom').href = waUrl('Hi Healthy Hub Cafe! I\'d like a customised meal plan. My goal: ');
-  $('#waDelivery').href = waUrl('Hi Healthy Hub Cafe! I\'d like to order for home delivery.');
   $('#igLink').href = `https://www.instagram.com/${contact.instagram}/`;
 
   addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['menu','goals','pass','info'].includes(v)) go(v, false); });
